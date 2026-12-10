@@ -37,3 +37,7 @@ go.work.sum
 mod/bin/
 mod/obj/
 mod/dist/
+
+# Nix build output
+result
+result-*
