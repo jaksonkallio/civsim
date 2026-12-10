@@ -1,0 +1,67 @@
+{{define "content"}}
+<h1>Sessions <small>of {{.World.DisplayName}}</small></h1>
+<p class="lede">When the realm is open. The game server keeps to this schedule; outside it, the gates are shut.</p>
+
+{{if not .Reported}}
+<p class="empty">The game server hasn't sent a schedule for this realm.</p>
+{{else if not .Enforced}}
+<p class="empty">This realm keeps no schedule: it's open at all hours.</p>
+{{else}}
+{{with .Realm}}
+<section class="panel realm-now {{.Phase}}">
+  <span class="realm-now-icon" aria-hidden="true">{{if eq .Phase "open"}}{{template "icon" "sun"}}{{else}}{{template "icon" "hourglass"}}{{end}}</span>
+  <div>
+    <h2>{{.Headline}}</h2>
+    <p>{{with .Detail}}{{.}}{{end}}{{with .Relative}} <span class="muted">· {{.}}</span>{{end}}</p>
+  </div>
+</section>
+{{end}}
+{{with .LastHeard}}<p class="muted small">The game server last reported {{.}}; it may be down.</p>{{end}}
+
+<div class="columns">
+  <section class="panel">
+    <div class="panel-head"><h2>Coming sessions</h2></div>
+    {{if .Upcoming}}
+    <ol class="sessions">
+      {{range .Upcoming}}
+      <li{{if .Now}} class="now"{{end}}>
+        <span class="session-day">{{.Day}}</span>
+        <span class="num">{{.Hours}}</span>
+        {{if .Now}}<span class="badge">Now</span>{{else}}<span class="muted small">{{.Length}}</span>{{end}}
+      </li>
+      {{end}}
+    </ol>
+    {{with .MoreCount}}<p class="muted small">…and {{.}} more.</p>{{end}}
+    {{else}}
+    <p class="muted">None in the coming weeks.</p>
+    {{end}}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>The schedule</h2></div>
+    {{with .Bounds}}<p>The realm runs <strong>{{.}}</strong>.</p>{{end}}
+    {{if .Schedules}}
+    <ul class="schedules">
+      {{range .Schedules}}
+      <li>{{.Description}}, for {{.Length}} <code class="muted small" title="cron">{{.Cron}}</code></li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p>Open throughout, with no set sessions.</p>
+    {{end}}
+    <p class="muted small">Times are in {{.Zone}}.</p>
+  </section>
+</div>
+
+{{if .Past}}
+<section class="panel">
+  <div class="panel-head"><h2>Past sessions</h2><span class="muted small">{{.PastCount}} held</span></div>
+  <ol class="sessions">
+    {{range .Past}}
+    <li><span class="session-day">{{.Day}}</span> <span class="num">{{.Hours}}</span> <span class="muted small">{{.Length}}</span></li>
+    {{end}}
+  </ol>
+</section>
+{{end}}
+{{end}}
+{{end}}

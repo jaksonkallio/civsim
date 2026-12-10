@@ -41,3 +41,5 @@ mod/dist/
 # Nix build output
 result
 result-*
+mod/tests/bin/
+mod/tests/obj/

@@ -48,6 +48,7 @@ type Store interface {
 	ListGroupMembers(ctx context.Context, worldID string) ([]store.GroupMember, error)
 	AccoladeMetrics(ctx context.Context, worldID string, q store.MetricsQuery) ([]store.PlayerMetrics, error)
 	ListChronicle(ctx context.Context, worldID string, before *store.ChronicleCursor, limit int) ([]store.ChronicleRecord, error)
+	GetRealmSchedule(ctx context.Context, worldID string) (store.RealmSchedule, bool, error)
 }
 
 const (
@@ -95,10 +96,11 @@ func New(st Store, hub *live.Hub, trails *live.Trails, log *slog.Logger, loc *ti
 		"accoladesURL": paths.Accolades,
 		"mapURL":       paths.Map,
 		"chronicleURL": chronicleURL,
+		"sessionsURL":  sessionsURL,
 		"icon":         lookupIcon,
 		"iconAuthors":  iconAuthors,
 	}
-	for _, page := range []string{"worlds.html", "players.html", "player.html", "accolades.html", "map.html", "chronicle.html", "message.html"} {
+	for _, page := range []string{"worlds.html", "players.html", "player.html", "accolades.html", "map.html", "chronicle.html", "sessions.html", "message.html"} {
 		t, err := template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+page)
 		if err != nil {
 			return nil, fmt.Errorf("parsing %s: %w", page, err)
@@ -154,6 +156,7 @@ func (s *Site) Register(e *echo.Echo) {
 	e.GET("/worlds/:worldID/live/map", s.mapStream)
 	e.GET("/worlds/:worldID/chronicle", s.chroniclePage)
 	e.GET("/worlds/:worldID/live/chronicle", s.chronicleStream)
+	e.GET("/worlds/:worldID/sessions", s.sessionsPage)
 }
 
 // layout is what every page passes to the layout template.
@@ -162,8 +165,10 @@ type layout struct {
 	World  *store.World  // the selected world, if any
 	Worlds []store.World // for the world switcher
 	Crumbs []crumb
-	// Section highlights a tab in the world navigation: "players", "accolades", "map" or "chronicle".
+	// Section highlights a tab in the world navigation: "players", "accolades", "map", "chronicle" or "sessions".
 	Section string
+	// Realm is where the realm stands in its schedule; nil when it has none.
+	Realm *realmStatus
 }
 
 type crumb struct {
@@ -249,7 +254,7 @@ func (s *Site) playersPage(c *echo.Context) error {
 	}
 	d := playersData{
 		layout: layout{
-			Title: "Adventurers of " + world.DisplayName(), World: &world, Worlds: worlds,
+			Title: "Adventurers of " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID),
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Adventurers", ""}}, Section: "players",
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "players"),
@@ -332,7 +337,7 @@ func (s *Site) playerPage(c *echo.Context) error {
 	view := pl.Player
 	d := playerData{
 		layout: layout{
-			Title: p.Name + " · " + world.DisplayName(), World: &world, Worlds: worlds,
+			Title: p.Name + " · " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID),
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Adventurers", worldURL(world.WorldID)}, {p.Name, ""}}, Section: "players",
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "players", p.Name),

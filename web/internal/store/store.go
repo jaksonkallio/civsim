@@ -119,6 +119,12 @@ func writePlan(ctx context.Context, tx pgx.Tx, worldID string, p *ingest.Plan) e
 			worldID, nullIfEmpty(p.World.WorldName), p.World.Seed, nullIfEmpty(p.World.GameVersion), p.World.SpawnX, p.World.SpawnZ)
 	}
 
+	if p.Realm != nil {
+		if err := queueRealm(batch, worldID, p.Realm); err != nil {
+			return err
+		}
+	}
+
 	for _, uid := range p.SortedPlayerUIDs() {
 		pl := p.Players[uid]
 		batch.Queue(`
