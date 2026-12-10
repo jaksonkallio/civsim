@@ -60,6 +60,10 @@ func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	base := os.Getenv("CIVSIM_TEST_DATABASE_URL")
 	if base == "" {
+		// In CI (GitHub sets CI) a missing database is a broken setup, not a reason to skip.
+		if os.Getenv("CI") != "" {
+			t.Fatal("CIVSIM_TEST_DATABASE_URL must be set in CI")
+		}
 		t.Skip("CIVSIM_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
