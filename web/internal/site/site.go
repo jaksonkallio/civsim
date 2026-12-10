@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -42,6 +43,7 @@ type Store interface {
 	PlayerHourlyMinutes(ctx context.Context, worldID, playerUID string, since time.Time) ([]store.HourMinutes, error)
 	PlayerTopSubjects(ctx context.Context, worldID, playerUID, action string, limit int) ([]store.SubjectCount, error)
 	PlayerRecentDeaths(ctx context.Context, worldID, playerUID string, limit int) ([]store.DeathRecord, error)
+	ListGroupMembers(ctx context.Context, worldID string) ([]store.GroupMember, error)
 }
 
 const (
@@ -177,9 +179,11 @@ type playersData struct {
 
 // playersLive is the part of the players page that streams.
 type playersLive struct {
-	World   store.World
-	Players []playerView
-	Online  int
+	World     store.World
+	Factions  []factionView
+	Wanderers wanderersView
+	Total     int // distinct players, however many factions they're in
+	Online    int
 }
 
 func (s *Site) loadPlayersLive(ctx context.Context, world store.World) (playersLive, error) {
@@ -187,15 +191,20 @@ func (s *Site) loadPlayersLive(ctx context.Context, world store.World) (playersL
 	if err != nil {
 		return playersLive{}, err
 	}
+	members, err := s.store.ListGroupMembers(ctx, world.WorldID)
+	if err != nil {
+		return playersLive{}, err
+	}
 	now := s.now()
-	l := playersLive{World: world, Players: make([]playerView, len(summaries))}
+	l := playersLive{World: world, Total: len(summaries)}
+	views := make([]playerView, len(summaries))
 	for i, p := range summaries {
-		l.Players[i] = newPlayerView(world.WorldID, p, now)
-		if l.Players[i].Online {
+		views[i] = newPlayerView(world.WorldID, p, now)
+		if views[i].Online {
 			l.Online++
 		}
 	}
-	sortPlayers(l.Players)
+	l.Factions, l.Wanderers = buildFactions(views, members)
 	return l, nil
 }
 
@@ -238,8 +247,24 @@ type playerData struct {
 
 // playerLive is the part of the player page that streams.
 type playerLive struct {
-	World  store.World
-	Player playerView
+	World    store.World
+	Player   playerView
+	Factions []factionRole // the player's memberships, leader roles first
+}
+
+func (s *Site) loadPlayerLive(ctx context.Context, world store.World, p store.PlayerSummary) (playerLive, error) {
+	members, err := s.store.ListGroupMembers(ctx, world.WorldID)
+	if err != nil {
+		return playerLive{}, err
+	}
+	l := playerLive{World: world, Player: newPlayerView(world.WorldID, p, s.now())}
+	for _, m := range members {
+		if m.PlayerUID == p.UID {
+			l.Factions = append(l.Factions, factionRole{GroupMember: m, Heraldry: resolveHeraldry(m)})
+		}
+	}
+	sort.SliceStable(l.Factions, func(i, j int) bool { return levelRank(l.Factions[i].Level) < levelRank(l.Factions[j].Level) })
+	return l, nil
 }
 
 type rangeLink struct {
@@ -265,14 +290,18 @@ func (s *Site) playerPage(c *echo.Context) error {
 
 	now := s.now()
 	r := findRange(c.QueryParam("range"))
-	view := newPlayerView(world.WorldID, p, now)
+	pl, err := s.loadPlayerLive(ctx, world, p)
+	if err != nil {
+		return s.serverError(c, err)
+	}
+	view := pl.Player
 	d := playerData{
 		layout: layout{
 			Title: p.Name + " · " + world.DisplayName(), World: &world, Worlds: worlds,
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {p.Name, ""}},
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "players", p.Name),
-		Live:    playerLive{World: world, Player: view},
+		Live:    pl,
 		Range:   r,
 	}
 	for _, opt := range chartRanges {
@@ -355,7 +384,11 @@ func (s *Site) playerStream(c *echo.Context) error {
 		if err != nil {
 			return "", err
 		}
-		return s.renderString("player.html", "player-stream", playerLive{World: world, Player: newPlayerView(world.WorldID, p, s.now())})
+		l, err := s.loadPlayerLive(ctx, world, p)
+		if err != nil {
+			return "", err
+		}
+		return s.renderString("player.html", "player-stream", l)
 	})
 }
 

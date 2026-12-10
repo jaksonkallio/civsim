@@ -38,7 +38,7 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 | Page | Path |
 |---|---|
 | Realm selector (newest world first) | `/` |
-| Adventurers in a world, live | `/worlds/:worldID/players` |
+| Adventurers in a world by faction, live: one box per faction (1 to 3 per row by width), leader first, then officers, then members, with players in no faction under Wanderers | `/worlds/:worldID/players` |
 | One adventurer: stats, live vitals, vitals charts (1h/6h/24h), days-played heatmap, top blocks and creatures, deaths | `/worlds/:worldID/players/:username` |
 
 **Live updates.** Each page opens one stream (`/worlds/:worldID/live/players[/:username]`) with `data-init="@get(...)"`. When a batch is stored, the ingest handler tells an in-process hub (`internal/live`) which players changed. Each open stream then re-renders its live fragment from Postgres, and Datastar morphs it in by element id. A stream renders at most once a second, plus every 10s regardless, so a player who stops sending snapshots drops offline without any other activity.
@@ -56,6 +56,33 @@ CIVSIM_TEST_DATABASE_URL="$DATABASE_URL" CGO_ENABLED=0 go test ./...   # plus Po
 
 Each integration test creates its own `civsim_test_*` schema and drops it afterwards, so it's safe to point at the dev database.
 
+### Fake data for local development
+
+`cmd/devseed` posts fake players to a running backend through the real ingest endpoint: 17 adventurers in four factions (with leaders, officers, one player in two factions, and a few wanderers), about three weeks of play history, and optionally players who stay online.
+
+```sh
+go run ./cmd/devseed -world <world_id> -server <server_id>              # history only
+go run ./cmd/devseed -world <world_id> -server <server_id> -live -days 0  # keep 6 players online; ctrl-c to log them off
+```
+
+Pass the world's real `server_id`, because every batch updates `worlds.server_id`. Re-running on the same day is a no-op, because history event ids come from the seed and the date. Fake players' uids start with `devseed-`; to remove them:
+
+```sql
+BEGIN;
+DELETE FROM player_group_members WHERE player_uid LIKE 'devseed-%';
+DELETE FROM player_groups g WHERE NOT EXISTS (SELECT 1 FROM player_group_members m WHERE m.world_id = g.world_id AND m.group_uid = g.group_uid);
+DELETE FROM player_deaths WHERE player_uid LIKE 'devseed-%' OR killer_player_uid LIKE 'devseed-%';
+DELETE FROM player_action_counts WHERE player_uid LIKE 'devseed-%';
+DELETE FROM player_snapshots WHERE player_uid LIKE 'devseed-%';
+DELETE FROM player_joins WHERE player_uid LIKE 'devseed-%';
+DELETE FROM player_leaves WHERE player_uid LIKE 'devseed-%';
+DELETE FROM player_respawns WHERE player_uid LIKE 'devseed-%';
+DELETE FROM world_players WHERE player_uid LIKE 'devseed-%';
+DELETE FROM players WHERE player_uid LIKE 'devseed-%';
+DELETE FROM ingested_events WHERE event_id LIKE 'devseed-%';
+COMMIT;
+```
+
 ## Data model
 
 Every stat is namespaced by **world**: one playthrough, i.e. one fresh save. `world_id` is the savegame's own UUID, sent by the mod, so resetting a server starts a new world automatically and the old world's stats stay as they were. `server_id` (the mod's `ServerId` setting) groups the worlds one server has run over time. One instance of this service can take events from any number of servers at once.
@@ -67,6 +94,7 @@ Every stat is namespaced by **world**: one playthrough, i.e. one fresh save. `wo
 | `player_action_counts` | **counters** | Per-minute buckets (matching `player_snapshots`; use `date_trunc` for coarser views) of `block_broken`, `block_placed`, `creature_killed` and `chat_message`, per player, per `subject` (block or creature code; `''` for chat). |
 | `player_joins`, `player_leaves`, `player_deaths`, `player_respawns`, `server_lifecycle_events` | **discrete events** | Every occurrence, full fidelity. PvP kills are the `player_deaths` rows with `killer_player_uid` set. |
 | `player_snapshots` | **gauges** | Timeseries of sampled player state (position, health, saturation and game mode) at one row per player per minute. The mod samples every 5s, and only the latest sample in each minute is kept. `bucket` is the minute and `captured_at` is the real time of the kept sample. |
+| `player_groups`, `player_group_members` | **current state** | Vintage Story player groups, shown as factions, and who is in them with their level (`owner` is the leader, `op` an officer, or `member`). Mirrored from the `groups` list in each player's latest snapshot: a newer snapshot replaces the player's memberships, an older one arriving late is ignored (`world_players.groups_observed_at`), and a snapshot without the field leaves them alone. Offline players keep their last known memberships. `player_groups` also holds each faction's heraldry (`primary_color`, `secondary_color`, `crest`, `motto`), set in game with `/faction` and mirrored the same way: the newest snapshot wins, and NULL means unset. Colours and crests are stored as names from `internal/factions/heraldry.json`, which the mod embeds too; the site resolves them and ignores unknown names, so a colour can be retuned there without touching any save. |
 | `ingested_events` | bookkeeping | Every accepted event id (see below). |
 
 **Idempotency.** The mod delivers at least once, because it resends a batch whose response it didn't get. Counters are increments, so a replay would double-count. Each batch therefore claims its event ids in `ingested_events` first and writes only the events that weren't already there, all in one transaction. `ingested_events` can be pruned after a few days if it grows large, since the mod never retries for that long.

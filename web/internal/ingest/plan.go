@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+
+	"github.com/jaksonkallio/civilization-simulator/web/internal/factions"
 )
 
 // Stats come in three shapes:
@@ -106,6 +108,31 @@ type WorldInfo struct {
 	GameVersion string
 }
 
+// GroupMembership is one group a player belongs to. Groups are Vintage Story's player groups,
+// shown on the site as factions.
+type GroupMembership struct {
+	GroupUID int
+	Name     string
+	Level    string // "owner", "op" or "member"
+	Style    GroupStyle
+}
+
+// GroupStyle is a faction's heraldry as the mod reports it: palette and crest names, which the
+// site resolves (unknown names are ignored there), and a motto.
+type GroupStyle struct {
+	PrimaryColor   string
+	SecondaryColor string
+	Crest          string
+	Motto          string
+}
+
+// GroupState is a player's complete group membership as of one snapshot. It replaces whatever
+// was stored before, provided it is newer.
+type GroupState struct {
+	ObservedAt time.Time
+	Groups     []GroupMembership
+}
+
 // PlayerSeen is the latest sighting of a player in the batch.
 type PlayerSeen struct {
 	Name      string
@@ -130,6 +157,10 @@ type Plan struct {
 	Snapshots []Snapshot
 	snapIdx   map[snapshotKey]int
 
+	// Groups holds each player's latest group membership in the batch, by player uid. Only
+	// snapshots that carry a groups field contribute.
+	Groups map[string]GroupState
+
 	// Skipped counts events that were not stored: unknown types (likely a newer mod) or events
 	// missing data they need. Keyed by "type: reason".
 	Skipped map[string]int
@@ -143,6 +174,7 @@ func Build(events []Event) *Plan {
 		Counters: map[CounterKey]int64{},
 		Skipped:  map[string]int{},
 		snapIdx:  map[snapshotKey]int{},
+		Groups:   map[string]GroupState{},
 	}
 	for i := range events {
 		if err := p.add(&events[i]); err != nil {
@@ -234,6 +266,9 @@ func (p *Plan) add(e *Event) error {
 			Base: base, PlayerUID: uid, Bucket: base.OccurredAt.Truncate(SnapshotBucket),
 			GameMode: d.GameMode, Health: d.Health, MaxHealth: d.MaxHealth, Saturation: d.Saturation,
 		})
+		if d.Groups != nil {
+			p.setGroups(uid, base.OccurredAt, *d.Groups)
+		}
 
 	case TypeBlockBroken:
 		var d BlockBrokenData
@@ -302,6 +337,41 @@ func (p *Plan) addSnapshot(s Snapshot) {
 	}
 	p.snapIdx[k] = len(p.Snapshots)
 	p.Snapshots = append(p.Snapshots, s)
+}
+
+// setGroups records a player's membership from a snapshot, keeping the newest in the batch.
+func (p *Plan) setGroups(uid string, at time.Time, groups []SnapshotGroup) {
+	if cur, ok := p.Groups[uid]; ok && !at.After(cur.ObservedAt) {
+		return
+	}
+	state := GroupState{ObservedAt: at, Groups: []GroupMembership{}}
+	seen := map[int]bool{}
+	for _, g := range groups {
+		switch g.Level {
+		case "owner", "op", "member":
+		default:
+			continue // not a real membership (or a level this service doesn't know)
+		}
+		if seen[g.UID] {
+			continue
+		}
+		seen[g.UID] = true
+		state.Groups = append(state.Groups, GroupMembership{GroupUID: g.UID, Name: g.Name, Level: g.Level, Style: GroupStyle{
+			PrimaryColor: g.PrimaryColor, SecondaryColor: g.SecondaryColor, Crest: g.Crest, Motto: factions.CleanMotto(g.Motto),
+		}})
+	}
+	p.Groups[uid] = state
+}
+
+// SortedGroupPlayerUIDs returns the uids with a group state, in a stable order (see
+// SortedPlayerUIDs).
+func (p *Plan) SortedGroupPlayerUIDs() []string {
+	uids := make([]string, 0, len(p.Groups))
+	for uid := range p.Groups {
+		uids = append(uids, uid)
+	}
+	sort.Strings(uids)
+	return uids
 }
 
 func (p *Plan) count(uid, action, subject string, at time.Time) {

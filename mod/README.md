@@ -36,6 +36,22 @@ On first start the mod writes `ModConfig/civsim.json` in the server's data folde
 
 Admin commands (need the `controlserver` privilege): `/civsim status` and `/civsim flush`.
 
+### Faction heraldry: `/faction`
+
+Vintage Story player groups are shown on the stats site as factions. A group's leader (its owner) can decorate it in game, without any web login, because the game server already knows who is speaking and who leads which group:
+
+| Command | Who | Effect |
+|---|---|---|
+| `/faction` or `/faction show` | anyone | Show your factions' heraldry |
+| `/faction palette` | anyone | List the colours, each drawn in its own colour |
+| `/faction crests` | anyone | List the crests |
+| `/faction colors <primary> <secondary>` | leader | Set the faction's colours (`/faction colors reset` clears them). Alias: `colours` |
+| `/faction crest <name>` | leader | Set the crest (`/faction crest none` clears it) |
+| `/faction motto <text>` | leader | Set a motto of up to 80 characters (`/faction motto` alone clears it) |
+| `/faction choose <faction name>` | leader of several | Choose which faction the commands above change |
+
+Colours and crests come from a fixed set in `web/internal/factions/heraldry.json`, which this mod embeds at build time; the site embeds the same file, so the names always agree. Choices are stored by name in the world save (key `civsim:factions`), so they belong to that world, and are sent with every snapshot. The site draws the crest in the secondary colour on a shield of the primary.
+
 ## Delivery
 
 - Game event handlers only build a small object and enqueue it. A background task does all HTTP.
@@ -93,7 +109,7 @@ Notes:
 | `block_placed` | ✓ | `block_code`, `replaced_block_code` |
 | `block_broken` | ✓ | `block_code`, `held_item_code` (whatever was in hand, not necessarily a tool) |
 | `chat_message` | ✓ | `channel_id`, `length`, `message` (only with `IncludeChatContent`). Both are for the typed text only, without the game's `<strong>Name:</strong>` prefix. |
-| `player_snapshot` | ✓ | `game_mode`, `health`, `max_health`, `saturation` (sent periodically) |
+| `player_snapshot` | ✓ | `game_mode`, `health`, `max_health`, `saturation`, `groups` (sent periodically). `groups` is the player's current group memberships, `[{"uid": 3, "name": "The Iron Pact", "level": "owner", "primary_color": "gules", "secondary_color": "or", "crest": "swords", "motto": "Steel before silver"}]`, where `level` is `owner`, `op` or `member`, and the heraldry fields (set with `/faction`) are omitted when unset. It's an empty list when the player is in no group. |
 
 `damage_source` and `damage_type` are the game's `EnumDamageSource` and `EnumDamageType` names
 (`Player`, `Entity`, `Fall`, `Drown`, …; `BluntAttack`, `PiercingAttack`, `Fire`, …).

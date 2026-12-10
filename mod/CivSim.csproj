@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <None Include="modinfo.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Shared with the stats site, which renders the same names: the single source of truth for faction heraldry. -->
+    <EmbeddedResource Include="../web/internal/factions/heraldry.json" LogicalName="CivSim.heraldry.json" />
   </ItemGroup>
 
   <Target Name="CheckVintageStoryPath" BeforeTargets="ResolveAssemblyReferences">

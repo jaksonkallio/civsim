@@ -1,4 +1,5 @@
 using CivSim.Events;
+using CivSim.Factions;
 using CivSim.Transport;
 using Vintagestory.API.Common;
 using Vintagestory.API.Server;
@@ -18,9 +19,15 @@ public class CivSimModSystem : ModSystem
         var config = LoadConfig(api);
 
         _sink = new EventSink(config, Mod.Logger, Mod.Info.Version);
-        api.Event.SaveGameLoaded += () => _sink.WorldId = api.WorldManager.SaveGame.SavegameIdentifier;
+        var styles = new FactionStyleStore(api);
+        api.Event.SaveGameLoaded += () =>
+        {
+            _sink.WorldId = api.WorldManager.SaveGame.SavegameIdentifier;
+            styles.Load();
+        };
 
-        new EventHooks(api, config, _sink).Register();
+        new EventHooks(api, config, _sink, styles).Register();
+        new FactionCommands(api, Heraldry.Load(), styles).Register();
         RegisterCommands(api);
 
         _sink.Start();

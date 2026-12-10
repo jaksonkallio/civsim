@@ -55,7 +55,10 @@
     <h1>{{.Name}}</h1>
     {{template "status" .}}
   </header>
-  <p class="lede">First arrived {{date .FirstSeenAt}}{{if .GameMode}} · {{.GameMode}}{{end}}</p>
+  <p class="lede">
+    {{if $.Factions}}{{range $i, $f := $.Factions}}{{if $i}}, {{end}}{{if eq $f.Level "owner"}}Leader of{{else if eq $f.Level "op"}}Officer of{{else}}Member of{{end}} <strong class="faction-name">{{template "shield" $f.Heraldry}}{{$f.GroupName}}</strong>{{end}}{{else}}Sworn to no faction{{end}}
+    · first arrived {{date .FirstSeenAt}}{{if .GameMode}} · {{.GameMode}}{{end}}
+  </p>
 
   <div class="tiles">
     <div class="tile"><span class="value">{{.PlayTime}}</span><span class="label">Time played</span></div>

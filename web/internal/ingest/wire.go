@@ -152,4 +152,20 @@ type PlayerSnapshotData struct {
 	Health     *float64 `json:"health"`
 	MaxHealth  *float64 `json:"max_health"`
 	Saturation *float64 `json:"saturation"`
+	// Groups is nil when the field is absent (a mod that predates groups), which must not be
+	// mistaken for "in no groups" (an empty list).
+	Groups *[]SnapshotGroup `json:"groups"`
+}
+
+type SnapshotGroup struct {
+	UID   int    `json:"uid"`
+	Name  string `json:"name"`
+	Level string `json:"level"` // "owner", "op" or "member"
+
+	// Heraldry the faction's leader chose with /faction. Colours and crest are names from
+	// internal/factions/heraldry.json; all are empty when unset.
+	PrimaryColor   string `json:"primary_color"`
+	SecondaryColor string `json:"secondary_color"`
+	Crest          string `json:"crest"`
+	Motto          string `json:"motto"`
 }

@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -135,6 +136,10 @@ func writePlan(ctx context.Context, tx pgx.Tx, worldID string, p *ingest.Plan) e
 			worldID, uid, pl.FirstJoinedAt, pl.FirstSeen, pl.LastSeen)
 	}
 
+	for _, uid := range p.SortedGroupPlayerUIDs() {
+		queueGroupState(batch, worldID, uid, p.Groups[uid])
+	}
+
 	for _, k := range p.SortedCounterKeys() {
 		batch.Queue(`
 			INSERT INTO player_action_counts (world_id, player_uid, action, subject, bucket, count) VALUES ($1, $2, $3, $4, $5, $6)
@@ -201,6 +206,55 @@ func writePlan(ctx context.Context, tx pgx.Tx, worldID string, p *ingest.Plan) e
 		return fmt.Errorf("writing stats: %w", err)
 	}
 	return nil
+}
+
+// groupStateIsNewer is true when the state observed at $3 is newer than what world_players
+// records for player $2 in world $1. Each statement below re-checks it, and the last one
+// advances the timestamp, so a late, older snapshot changes nothing.
+const groupStateIsNewer = `EXISTS (SELECT 1 FROM world_players wp WHERE wp.world_id = $1 AND wp.player_uid = $2
+	AND (wp.groups_observed_at IS NULL OR wp.groups_observed_at < $3))`
+
+// queueGroupState replaces a player's group memberships with the given state, if it is newer.
+// Batches for one world are already serialized (each starts by upserting the worlds row), so the
+// check-then-write sequence can't interleave with another batch's.
+func queueGroupState(batch *pgx.Batch, worldID, playerUID string, s ingest.GroupState) {
+	groups := append([]ingest.GroupMembership(nil), s.Groups...)
+	sort.Slice(groups, func(i, j int) bool { return groups[i].GroupUID < groups[j].GroupUID })
+
+	uids := make([]int32, len(groups))
+	levels := make([]string, len(groups))
+	for i, g := range groups {
+		uids[i], levels[i] = int32(g.GroupUID), g.Level
+		name := g.Name
+		if name == "" {
+			name = fmt.Sprintf("Group %d", g.GroupUID)
+		}
+		// Name and heraldry take the newest report; an older snapshot arriving late leaves them.
+		batch.Queue(`
+			INSERT INTO player_groups (world_id, group_uid, name, first_seen_at, last_seen_at,
+				primary_color, secondary_color, crest, motto)
+			VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8)
+			ON CONFLICT (world_id, group_uid) DO UPDATE SET
+				name            = CASE WHEN excluded.last_seen_at >= player_groups.last_seen_at THEN excluded.name ELSE player_groups.name END,
+				primary_color   = CASE WHEN excluded.last_seen_at >= player_groups.last_seen_at THEN excluded.primary_color ELSE player_groups.primary_color END,
+				secondary_color = CASE WHEN excluded.last_seen_at >= player_groups.last_seen_at THEN excluded.secondary_color ELSE player_groups.secondary_color END,
+				crest           = CASE WHEN excluded.last_seen_at >= player_groups.last_seen_at THEN excluded.crest ELSE player_groups.crest END,
+				motto           = CASE WHEN excluded.last_seen_at >= player_groups.last_seen_at THEN excluded.motto ELSE player_groups.motto END,
+				first_seen_at   = LEAST(player_groups.first_seen_at, excluded.first_seen_at),
+				last_seen_at    = GREATEST(player_groups.last_seen_at, excluded.last_seen_at)`,
+			worldID, g.GroupUID, name, s.ObservedAt,
+			nullIfEmpty(g.Style.PrimaryColor), nullIfEmpty(g.Style.SecondaryColor), nullIfEmpty(g.Style.Crest), nullIfEmpty(g.Style.Motto))
+	}
+	batch.Queue(`DELETE FROM player_group_members WHERE world_id = $1 AND player_uid = $2 AND `+groupStateIsNewer,
+		worldID, playerUID, s.ObservedAt)
+	batch.Queue(`
+		INSERT INTO player_group_members (world_id, group_uid, player_uid, level)
+		SELECT $1, g.uid, $2, g.level FROM unnest($4::int[], $5::text[]) AS g(uid, level)
+		WHERE `+groupStateIsNewer,
+		worldID, playerUID, s.ObservedAt, uids, levels)
+	batch.Queue(`UPDATE world_players SET groups_observed_at = $3 WHERE world_id = $1 AND player_uid = $2
+		AND (groups_observed_at IS NULL OR groups_observed_at < $3)`,
+		worldID, playerUID, s.ObservedAt)
 }
 
 // baseArgs builds the argument list shared by player discrete tables:
