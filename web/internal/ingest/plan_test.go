@@ -4,30 +4,28 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
-
-	"github.com/jaksonkallio/civilization-simulator/web/internal/wire"
 )
 
 var (
-	alice = &wire.Player{UID: "uid-alice", Name: "Alice"}
-	bob   = &wire.Player{UID: "uid-bob", Name: "Bob"}
+	alice = &Player{UID: "uid-alice", Name: "Alice"}
+	bob   = &Player{UID: "uid-bob", Name: "Bob"}
 	t0    = time.Date(2026, 12, 10, 14, 5, 0, 0, time.UTC)
 )
 
-func ev(id, typ string, at time.Time, player *wire.Player, data any) wire.Event {
+func ev(id, typ string, at time.Time, player *Player, data any) Event {
 	raw, _ := json.Marshal(data)
-	return wire.Event{ID: id, Type: typ, OccurredAt: at, Player: player, Data: raw}
+	return Event{ID: id, Type: typ, OccurredAt: at, Player: player, Data: raw}
 }
 
 func TestBuildCountersBucketByMinuteAndSubject(t *testing.T) {
-	p := Build([]wire.Event{
-		ev("1", wire.TypeBlockBroken, t0, alice, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
-		ev("2", wire.TypeBlockBroken, t0.Add(10*time.Second), alice, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
-		ev("3", wire.TypeBlockBroken, t0.Add(20*time.Second), alice, wire.BlockBrokenData{BlockCode: "game:soil-low-normal"}),
-		ev("4", wire.TypeBlockBroken, t0.Add(time.Minute), alice, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
-		ev("5", wire.TypeBlockBroken, t0, bob, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
-		ev("6", wire.TypeCreatureKilled, t0, alice, wire.CreatureKilledData{EntityCode: "game:wolf-male"}),
-		ev("7", wire.TypeChatMessage, t0, alice, wire.ChatMessageData{Length: 5}),
+	p := Build([]Event{
+		ev("1", TypeBlockBroken, t0, alice, BlockBrokenData{BlockCode: "game:rock-granite"}),
+		ev("2", TypeBlockBroken, t0.Add(10*time.Second), alice, BlockBrokenData{BlockCode: "game:rock-granite"}),
+		ev("3", TypeBlockBroken, t0.Add(20*time.Second), alice, BlockBrokenData{BlockCode: "game:soil-low-normal"}),
+		ev("4", TypeBlockBroken, t0.Add(time.Minute), alice, BlockBrokenData{BlockCode: "game:rock-granite"}),
+		ev("5", TypeBlockBroken, t0, bob, BlockBrokenData{BlockCode: "game:rock-granite"}),
+		ev("6", TypeCreatureKilled, t0, alice, CreatureKilledData{EntityCode: "game:wolf-male"}),
+		ev("7", TypeChatMessage, t0, alice, ChatMessageData{Length: 5}),
 	})
 
 	minute := t0.Truncate(time.Minute)
@@ -53,8 +51,8 @@ func TestBuildCountersBucketByMinuteAndSubject(t *testing.T) {
 }
 
 func TestBuildPvPDeathRecordsKiller(t *testing.T) {
-	p := Build([]wire.Event{
-		ev("1", wire.TypePlayerDeath, t0, alice, wire.PlayerDeathData{
+	p := Build([]Event{
+		ev("1", TypePlayerDeath, t0, alice, PlayerDeathData{
 			DamageSource: "Player", DamageType: "PiercingAttack", PvP: true,
 			KillerEntityCode: "game:player", KillerPlayer: bob, SourceEntityCode: "game:arrow-flint",
 		}),
@@ -73,10 +71,10 @@ func TestBuildPvPDeathRecordsKiller(t *testing.T) {
 }
 
 func TestBuildTracksPlayersAndFirstJoin(t *testing.T) {
-	p := Build([]wire.Event{
-		ev("1", wire.TypePlayerJoin, t0, &wire.Player{UID: "uid-alice", Name: "OldName"}, wire.PlayerJoinData{Role: "suplayer"}),
-		ev("2", wire.TypePlayerFirstJoin, t0.Add(time.Second), alice, nil),
-		ev("3", wire.TypePlayerLeave, t0.Add(time.Minute), alice, wire.PlayerLeaveData{Reason: "disconnect"}),
+	p := Build([]Event{
+		ev("1", TypePlayerJoin, t0, &Player{UID: "uid-alice", Name: "OldName"}, PlayerJoinData{Role: "suplayer"}),
+		ev("2", TypePlayerFirstJoin, t0.Add(time.Second), alice, nil),
+		ev("3", TypePlayerLeave, t0.Add(time.Minute), alice, PlayerLeaveData{Reason: "disconnect"}),
 	})
 	seen := p.Players["uid-alice"]
 	if seen.Name != "Alice" {
@@ -94,14 +92,14 @@ func TestBuildTracksPlayersAndFirstJoin(t *testing.T) {
 }
 
 func TestBuildKeepsLatestSnapshotPerMinute(t *testing.T) {
-	hp := func(v float64) wire.PlayerSnapshotData { return wire.PlayerSnapshotData{Health: &v} }
+	hp := func(v float64) PlayerSnapshotData { return PlayerSnapshotData{Health: &v} }
 	minute := t0.Truncate(time.Minute)
-	p := Build([]wire.Event{
-		ev("1", wire.TypePlayerSnapshot, minute.Add(5*time.Second), alice, hp(15)),
-		ev("2", wire.TypePlayerSnapshot, minute.Add(55*time.Second), alice, hp(9)),  // latest in the minute
-		ev("3", wire.TypePlayerSnapshot, minute.Add(30*time.Second), alice, hp(12)), // out of order, older
-		ev("4", wire.TypePlayerSnapshot, minute.Add(65*time.Second), alice, hp(8)),  // next minute
-		ev("5", wire.TypePlayerSnapshot, minute.Add(5*time.Second), bob, hp(20)),
+	p := Build([]Event{
+		ev("1", TypePlayerSnapshot, minute.Add(5*time.Second), alice, hp(15)),
+		ev("2", TypePlayerSnapshot, minute.Add(55*time.Second), alice, hp(9)),  // latest in the minute
+		ev("3", TypePlayerSnapshot, minute.Add(30*time.Second), alice, hp(12)), // out of order, older
+		ev("4", TypePlayerSnapshot, minute.Add(65*time.Second), alice, hp(8)),  // next minute
+		ev("5", TypePlayerSnapshot, minute.Add(5*time.Second), bob, hp(20)),
 	})
 	if len(p.Snapshots) != 3 {
 		t.Fatalf("got %d snapshots, want 3 (alice x2 minutes, bob x1): %+v", len(p.Snapshots), p.Snapshots)
@@ -118,11 +116,11 @@ func TestBuildKeepsLatestSnapshotPerMinute(t *testing.T) {
 }
 
 func TestBuildSkipsUnusableEvents(t *testing.T) {
-	events := []wire.Event{
+	events := []Event{
 		ev("1", "some_future_event", t0, alice, nil),
-		ev("2", wire.TypeBlockBroken, t0, nil, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
-		{ID: "3", Type: wire.TypeBlockPlaced, OccurredAt: t0, Player: alice, Data: json.RawMessage(`{"block_code": 5}`)},
-		ev("4", wire.TypeBlockPlaced, t0, alice, wire.BlockPlacedData{BlockCode: "game:planks-oak"}),
+		ev("2", TypeBlockBroken, t0, nil, BlockBrokenData{BlockCode: "game:rock-granite"}),
+		{ID: "3", Type: TypeBlockPlaced, OccurredAt: t0, Player: alice, Data: json.RawMessage(`{"block_code": 5}`)},
+		ev("4", TypeBlockPlaced, t0, alice, BlockPlacedData{BlockCode: "game:planks-oak"}),
 	}
 	p := Build(events)
 	if got := p.Stored(len(events)); got != 1 {

@@ -7,13 +7,11 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v5"
-
-	"github.com/jaksonkallio/civilization-simulator/web/internal/wire"
 )
 
 // Ingester persists a batch. Implemented by store.Store.
 type Ingester interface {
-	Ingest(ctx context.Context, b *wire.Batch) (Result, error)
+	Ingest(ctx context.Context, b *Batch) (Result, error)
 }
 
 // Result is the response body for an accepted batch.
@@ -40,7 +38,7 @@ func NewHandler(ing Ingester, log *slog.Logger) *Handler {
 // other 4xx. So a malformed envelope is 400 (resending won't fix it), while a database problem is
 // 500 so the batch comes back once the database does.
 func (h *Handler) PostEvents(c *echo.Context) error {
-	var b wire.Batch
+	var b Batch
 	if err := json.NewDecoder(c.Request().Body).Decode(&b); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid JSON: "+err.Error())
 	}

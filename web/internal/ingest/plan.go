@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"sort"
 	"time"
-
-	"github.com/jaksonkallio/civilization-simulator/web/internal/wire"
 )
 
 // Stats come in three shapes:
@@ -53,7 +51,7 @@ type Base struct {
 	EventID       string
 	OccurredAt    time.Time
 	GameTotalDays *float64
-	Position      *wire.Position
+	Position      *Position
 }
 
 type Join struct {
@@ -139,7 +137,7 @@ type Plan struct {
 
 // Build classifies events into a Plan. It never fails: an event it cannot use is counted in
 // Skipped and the rest are kept.
-func Build(events []wire.Event) *Plan {
+func Build(events []Event) *Plan {
 	p := &Plan{
 		Players:  map[string]PlayerSeen{},
 		Counters: map[CounterKey]int64{},
@@ -154,7 +152,7 @@ func Build(events []wire.Event) *Plan {
 	return p
 }
 
-func (p *Plan) add(e *wire.Event) error {
+func (p *Plan) add(e *Event) error {
 	base := Base{EventID: e.ID, OccurredAt: e.OccurredAt.UTC(), Position: e.Position}
 	if e.GameTime != nil {
 		days := e.GameTime.TotalDays
@@ -163,15 +161,15 @@ func (p *Plan) add(e *wire.Event) error {
 
 	// Server-level events have no player.
 	switch e.Type {
-	case wire.TypeServerStart:
-		var d wire.ServerStartData
+	case TypeServerStart:
+		var d ServerStartData
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
 		p.World = &WorldInfo{WorldName: d.WorldName, Seed: d.Seed, GameVersion: d.GameVersion}
 		p.Lifecycle = append(p.Lifecycle, Lifecycle{Base: base, Kind: "start", GameVersion: d.GameVersion})
 		return nil
-	case wire.TypeServerStop:
+	case TypeServerStop:
 		p.Lifecycle = append(p.Lifecycle, Lifecycle{Base: base, Kind: "stop"})
 		return nil
 	}
@@ -186,31 +184,31 @@ func (p *Plan) add(e *wire.Event) error {
 	p.seePlayer(e.Player, base.OccurredAt)
 
 	switch e.Type {
-	case wire.TypePlayerFirstJoin:
+	case TypePlayerFirstJoin:
 		seen := p.Players[uid]
 		t := base.OccurredAt
 		seen.FirstJoinedAt = &t
 		p.Players[uid] = seen
 
-	case wire.TypePlayerJoin:
-		var d wire.PlayerJoinData
+	case TypePlayerJoin:
+		var d PlayerJoinData
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
 		p.Joins = append(p.Joins, Join{Base: base, PlayerUID: uid, Role: d.Role})
 
-	case wire.TypePlayerLeave:
-		var d wire.PlayerLeaveData
+	case TypePlayerLeave:
+		var d PlayerLeaveData
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
 		p.Leaves = append(p.Leaves, Leave{Base: base, PlayerUID: uid, Reason: d.Reason, SessionSeconds: d.SessionSeconds})
 
-	case wire.TypePlayerRespawn:
+	case TypePlayerRespawn:
 		p.Respawns = append(p.Respawns, Respawn{Base: base, PlayerUID: uid})
 
-	case wire.TypePlayerDeath:
-		var d wire.PlayerDeathData
+	case TypePlayerDeath:
+		var d PlayerDeathData
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
@@ -227,8 +225,8 @@ func (p *Plan) add(e *wire.Event) error {
 		}
 		p.Deaths = append(p.Deaths, death)
 
-	case wire.TypePlayerSnapshot:
-		var d wire.PlayerSnapshotData
+	case TypePlayerSnapshot:
+		var d PlayerSnapshotData
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
@@ -237,28 +235,28 @@ func (p *Plan) add(e *wire.Event) error {
 			GameMode: d.GameMode, Health: d.Health, MaxHealth: d.MaxHealth, Saturation: d.Saturation,
 		})
 
-	case wire.TypeBlockBroken:
-		var d wire.BlockBrokenData
+	case TypeBlockBroken:
+		var d BlockBrokenData
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
 		p.count(uid, ActionBlockBroken, d.BlockCode, base.OccurredAt)
 
-	case wire.TypeBlockPlaced:
-		var d wire.BlockPlacedData
+	case TypeBlockPlaced:
+		var d BlockPlacedData
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
 		p.count(uid, ActionBlockPlaced, d.BlockCode, base.OccurredAt)
 
-	case wire.TypeCreatureKilled:
-		var d wire.CreatureKilledData
+	case TypeCreatureKilled:
+		var d CreatureKilledData
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
 		p.count(uid, ActionCreatureKilled, d.EntityCode, base.OccurredAt)
 
-	case wire.TypeChatMessage:
+	case TypeChatMessage:
 		// Message text (when the mod sends it) is deliberately not stored; only the count.
 		p.count(uid, ActionChatMessage, "", base.OccurredAt)
 	}
@@ -267,15 +265,15 @@ func (p *Plan) add(e *wire.Event) error {
 
 func isKnownPlayerType(t string) bool {
 	switch t {
-	case wire.TypePlayerFirstJoin, wire.TypePlayerJoin, wire.TypePlayerLeave, wire.TypePlayerRespawn,
-		wire.TypePlayerDeath, wire.TypePlayerSnapshot, wire.TypeBlockBroken, wire.TypeBlockPlaced,
-		wire.TypeCreatureKilled, wire.TypeChatMessage:
+	case TypePlayerFirstJoin, TypePlayerJoin, TypePlayerLeave, TypePlayerRespawn,
+		TypePlayerDeath, TypePlayerSnapshot, TypeBlockBroken, TypeBlockPlaced,
+		TypeCreatureKilled, TypeChatMessage:
 		return true
 	}
 	return false
 }
 
-func (p *Plan) seePlayer(pl *wire.Player, at time.Time) {
+func (p *Plan) seePlayer(pl *Player, at time.Time) {
 	seen, ok := p.Players[pl.UID]
 	if !ok || at.Before(seen.FirstSeen) {
 		seen.FirstSeen = at

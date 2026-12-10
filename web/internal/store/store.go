@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/wire"
 )
 
 type Store struct {
@@ -36,7 +35,7 @@ func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
 // Ingest writes one batch atomically. Events whose id was already ingested are ignored, which
 // makes a retried batch (the mod delivers at least once) a no-op instead of a double count.
-func (s *Store) Ingest(ctx context.Context, b *wire.Batch) (ingest.Result, error) {
+func (s *Store) Ingest(ctx context.Context, b *ingest.Batch) (ingest.Result, error) {
 	res := ingest.Result{Received: len(b.Events)}
 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -74,7 +73,7 @@ func (s *Store) Ingest(ctx context.Context, b *wire.Batch) (ingest.Result, error
 
 // claimEvents records the batch's event ids and returns only the events not seen before, in
 // their original order. Events without an id can't be de-duplicated and are dropped.
-func claimEvents(ctx context.Context, tx pgx.Tx, b *wire.Batch) ([]wire.Event, int, error) {
+func claimEvents(ctx context.Context, tx pgx.Tx, b *ingest.Batch) ([]ingest.Event, int, error) {
 	ids := make([]string, 0, len(b.Events))
 	for _, e := range b.Events {
 		if e.ID != "" {
@@ -98,7 +97,7 @@ func claimEvents(ctx context.Context, tx pgx.Tx, b *wire.Batch) ([]wire.Event, i
 	for _, id := range claimed {
 		isNew[id] = true
 	}
-	fresh := make([]wire.Event, 0, len(claimed))
+	fresh := make([]ingest.Event, 0, len(claimed))
 	for _, e := range b.Events {
 		if isNew[e.ID] {
 			fresh = append(fresh, e)
@@ -212,7 +211,7 @@ func baseArgs(b ingest.Base, worldID, playerUID string, extra ...any) []any {
 	return append(args, extra...)
 }
 
-func posArgs(p *wire.Position) (x, y, z, dim any) {
+func posArgs(p *ingest.Position) (x, y, z, dim any) {
 	if p == nil {
 		return nil, nil, nil, nil
 	}

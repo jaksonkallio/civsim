@@ -1,6 +1,9 @@
-// Package wire defines the JSON batch format POSTed by the Vintage Story mod. It mirrors the
-// contract documented in mod/README.md; keep the two in sync.
-package wire
+// The JSON batch format POSTed by the Vintage Story mod. It mirrors the
+// contract documented in mod/README.md; keep the two in sync. Only the wire between game server
+// and stats server uses these: convert to dedicated types for anything else (storage rows, live
+// feeds) rather than reusing them.
+
+package ingest
 
 import (
 	"encoding/json"
