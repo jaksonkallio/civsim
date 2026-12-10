@@ -107,3 +107,45 @@ jobs:
           path: mod/dist/*.zip
           if-no-files-found: error
           retention-days: 14
+
+  nix:
+    name: Nix flake
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets the cache action delete superseded Nix caches (only on main; see purge below).
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # KVM is on by default, so the NixOS VM test runs hardware-accelerated.
+      - uses: cachix/install-nix-action@v32
+        with:
+          enable_kvm: true
+
+      # Caches only what this repo builds, not the toolchains and NixOS parts that cache.nixos.org
+      # already serves quickly (4.7 GiB in all, half the repo's cache quota). The step below roots
+      # the check results and the vendored Go modules; everything else is garbage-collected before
+      # saving. With the check results in the store, `nix flake check` has nothing to rebuild, so a
+      # change that touches none of the flake's inputs (the mod, docs) passes in seconds.
+      - name: Restore and save the Nix store
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/**', 'web/**') }}
+          # Otherwise start from the latest cache, which usually has the Go modules at least.
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          gc-max-store-size-linux: 0
+          # Old caches only go when main moves on; pull request caches expire on their own.
+          purge: ${{ github.event_name == 'push' }}
+          purge-prefixes: nix-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      - name: Check
+        run: nix flake check -L
+
+      - name: Keep the check results through garbage collection
+        run: |
+          nix build --out-link .gcroots/package .#checks.x86_64-linux.package
+          nix build --out-link .gcroots/nixos .#checks.x86_64-linux.nixos
+          nix build --out-link .gcroots/go-modules .#default.goModules
