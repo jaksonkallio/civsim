@@ -42,6 +42,7 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 | One adventurer: stats, live vitals, vitals charts (1h/6h/24h), days-played heatmap, top blocks and creatures, deaths | `/worlds/:worldID/players/:username` |
 | Accolades, live: each title's current champion and runner-up | `/worlds/:worldID/accolades` |
 | Map, live: online overworld players as named dots in their faction's colour, on a view that fits them all at one scale (north up) and refits as they move | `/worlds/:worldID/map` |
+| Chronicle, live: the realm's history, newest first, a day at a time (60 entries a page, with older pages behind it) | `/worlds/:worldID/chronicle` |
 
 **Live updates.** Each page opens one stream (`/worlds/:worldID/live/players[/:username]`) with `data-init="@get(...)"`. When a batch is stored, the ingest handler tells an in-process hub (`internal/live`) which players changed. Each open stream then re-renders its live fragment from Postgres, and Datastar morphs it in by element id. A stream renders at most once a second, plus every 10s regardless, so a player who stops sending snapshots drops offline without any other activity.
 
@@ -54,6 +55,13 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 - **Travel** is the horizontal distance between consecutive stored minutes. Steps across an offline gap, into another dimension, or longer than 1,500 blocks (a teleport or respawn) are dropped.
 - **Monsters and animals** are told apart by creature code (see `accolades.Query`); straw dummies, armour stands and boats count as neither.
 - **Standings are cached for 5 seconds per world,** so every list and stream shares one set of aggregate queries rather than running them on each render.
+
+**The Chronicle** tells a world's history: its founding, arrivals, deaths (by creature, fall, drowning, fire, hunger, poison, or another player's hand), factions founded and joined, titles changing hands, and milestones (10, 25, 50, 100… hours played; 1,000, 10,000… blocks placed). Each entry gets a game-icons.net icon and a sentence picked from a few phrasings (by a hash of the entry, so it always reads the same).
+
+- **It is a projection.** `internal/chronicle` derives every entry from the stats already stored, under a deterministic key (`death:<event_id>`, `founded:<group_uid>`, `hours:<player_uid>:100`…), into `chronicle_entries`. Nothing is recorded only there: delete the table's rows and it rebuilds the same Chronicle from history. Changing how entries are derived only needs `chronicle.Version` bumped; on startup, every world whose Chronicle was built by another version is rebuilt.
+- **Titles are replayed.** Who held each accolade is decided by recomputing the standings as they were at fixed checkpoints (every 10 minutes on the clock, for intervals in which anyone was online), each replayed 2 minutes after it passes so late-arriving batches are counted. A title changing hands between checkpoints is chronicled at the checkpoint. Replaying a few weeks of history takes well under a minute. Two players trading a title back and forth are told once: after one takes it from the other, their further exchanges of it go unchronicled for 6 hours.
+- **It runs on its own goroutine,** prompted by ingest: new deaths, arrivals and memberships appear within a few seconds; titles within about 12 minutes. Open Chronicle pages update live.
+- **Not chronicled (yet):** leaving a faction, renaming one, and anything else the stats don't record over time.
 
 Times display in the server's local timezone; set `TZ` (e.g. `TZ=America/Chicago`) to override.
 
@@ -79,6 +87,9 @@ Pass the world's real `server_id`, because every batch updates `worlds.server_id
 
 ```sql
 BEGIN;
+-- The Chronicle mentions fake players too; it rebuilds itself from what's left on the next start.
+DELETE FROM chronicle_entries;
+DELETE FROM chronicle_progress;
 DELETE FROM player_group_members WHERE player_uid LIKE 'devseed-%';
 DELETE FROM player_group_history WHERE player_uid LIKE 'devseed-%';
 DELETE FROM player_groups g WHERE NOT EXISTS (SELECT 1 FROM player_group_members m WHERE m.world_id = g.world_id AND m.group_uid = g.group_uid);
@@ -107,6 +118,7 @@ Every stat is namespaced by **world**: one playthrough, i.e. one fresh save. `wo
 | `player_snapshots` | **gauges** | Timeseries of sampled player state (position, health, saturation and game mode) at one row per player per minute. The mod samples every 5s, and only the latest sample in each minute is kept. `bucket` is the minute and `captured_at` is the real time of the kept sample. |
 | `player_groups`, `player_group_members` | **current state** | Vintage Story player groups, shown as factions, and who is in them with their level (`owner` is the leader, `op` an officer, or `member`). Mirrored from the `groups` list in each player's latest snapshot: a newer snapshot replaces the player's memberships, an older one arriving late is ignored (`world_players.groups_observed_at`), and a snapshot without the field leaves them alone. Offline players keep their last known memberships. `player_groups` also holds each faction's heraldry (`primary_color`, `secondary_color`, `crest`, `motto`), set in game with `/faction` and mirrored the same way: the newest snapshot wins, and NULL means unset. Colours and crests are stored as names from `internal/factions/heraldry.json`, which the mod embeds too; the site resolves them and ignores unknown names, so a colour can be retuned there without touching any save. |
 | `player_group_history` | **history** | Every faction each player has ever been seen in (rows are only added), since `player_group_members` only holds current membership. Feeds the Fickle accolade. |
+| `chronicle_entries`, `chronicle_progress` | **projection** | The Chronicle (see above), derived entirely from the tables above and safe to delete: `chronicle_progress` records how far each world's projection has got and with which version of its logic. |
 | `ingested_events` | bookkeeping | Every accepted event id (see below). |
 
 **Idempotency.** The mod delivers at least once, because it resends a batch whose response it didn't get. Counters are increments, so a replay would double-count. Each batch therefore claims its event ids in `ingested_events` first and writes only the events that weren't already there, all in one transaction. `ingested_events` can be pruned after a few days if it grows large, since the mod never retries for that long.

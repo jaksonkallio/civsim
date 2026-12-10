@@ -5,10 +5,12 @@ package live
 
 import "sync"
 
-// Change says that new stats were stored for some players of a world.
+// Change says that new stats were stored for some players of a world, or that its Chronicle
+// gained entries.
 type Change struct {
 	WorldID    string
 	PlayerUIDs []string
+	Chronicle  bool
 }
 
 // Has reports whether the change touches the given player.
@@ -62,7 +64,16 @@ func (h *Hub) PlayersChanged(worldID string, playerUIDs []string) {
 	if len(playerUIDs) == 0 {
 		return
 	}
-	ch := Change{WorldID: worldID, PlayerUIDs: playerUIDs}
+	h.publish(Change{WorldID: worldID, PlayerUIDs: playerUIDs})
+}
+
+// ChronicleChanged publishes that the world's Chronicle gained entries. It never blocks.
+func (h *Hub) ChronicleChanged(worldID string) {
+	h.publish(Change{WorldID: worldID, Chronicle: true})
+}
+
+func (h *Hub) publish(ch Change) {
+	worldID := ch.WorldID
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.subs {

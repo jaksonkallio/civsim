@@ -83,6 +83,7 @@ func newPlayerView(worldID string, p store.PlayerSummary, now time.Time) playerV
 
 // factionView is one box on the players page: a Vintage Story player group and its members.
 type factionView struct {
+	Anchor   string // the faction's element id on the players page, for links to it
 	Name     string
 	Heraldry heraldryView
 	Members  []memberView
@@ -135,7 +136,7 @@ func buildFactions(players []playerView, members []store.GroupMember) ([]faction
 		if !ok {
 			i = len(factions)
 			index[m.GroupUID] = i
-			factions = append(factions, factionView{Name: m.GroupName, Heraldry: resolveHeraldry(m)})
+			factions = append(factions, factionView{Anchor: factionAnchor(m.GroupUID), Name: m.GroupName, Heraldry: resolveHeraldry(m)})
 		}
 		factions[i].Members = append(factions[i].Members, memberView{playerView: p, Level: m.Level})
 		inGroup[m.PlayerUID] = true

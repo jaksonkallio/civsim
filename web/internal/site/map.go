@@ -84,7 +84,7 @@ func (s *Site) mapStream(c *echo.Context) error {
 	if err != nil {
 		return s.worldError(c, err)
 	}
-	return s.stream(c, world.WorldID, func(live.Change) bool { return true }, func(ctx context.Context) (string, error) {
+	return s.stream(c, world.WorldID, func(ch live.Change) bool { return !ch.Chronicle }, func(ctx context.Context) (string, error) {
 		l, err := s.loadMapLive(ctx, world)
 		if err != nil {
 			return "", err

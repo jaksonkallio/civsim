@@ -132,10 +132,25 @@ func TestHeatmap(t *testing.T) {
 
 // fakeStore serves canned data.
 type fakeStore struct {
-	worlds  []store.World
-	players []store.PlayerSummary
-	members []store.GroupMember
-	metrics []store.PlayerMetrics
+	worlds    []store.World
+	players   []store.PlayerSummary
+	members   []store.GroupMember
+	metrics   []store.PlayerMetrics
+	chronicle []store.ChronicleRecord
+}
+
+// ListChronicle pages through f.chronicle, which is newest first like the real thing.
+func (f *fakeStore) ListChronicle(_ context.Context, _ string, before *store.ChronicleCursor, limit int) ([]store.ChronicleRecord, error) {
+	out := f.chronicle
+	if before != nil {
+		for i, r := range out {
+			if r.Key == before.Key && r.At.Equal(before.At) {
+				out = out[i+1:]
+				break
+			}
+		}
+	}
+	return out[:min(limit, len(out))], nil
 }
 
 func (f *fakeStore) AccoladeMetrics(context.Context, string, store.MetricsQuery) ([]store.PlayerMetrics, error) {

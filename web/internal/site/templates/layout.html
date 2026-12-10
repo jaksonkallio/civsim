@@ -26,13 +26,14 @@
       <a href="{{worldURL .World.WorldID}}"{{if eq .Section "players"}} aria-current="page"{{end}}>Adventurers</a>
       <a href="{{accoladesURL .World.WorldID}}"{{if eq .Section "accolades"}} aria-current="page"{{end}}>Accolades</a>
       <a href="{{mapURL .World.WorldID}}"{{if eq .Section "map"}} aria-current="page"{{end}}>Map</a>
+      <a href="{{chronicleURL .World.WorldID}}"{{if eq .Section "chronicle"}} aria-current="page"{{end}}>Chronicle</a>
     </nav>
     {{end}}
     {{template "content" .}}
   </main>
   <footer class="colophon">
     <span class="fleuron" aria-hidden="true">❦</span>
-    <p class="about">Civilization Simulator chronicles Vintage Story multiplayer worlds: a server mod records what every player does, and this site turns it into live stats, factions and accolades.</p>
+    <p class="about">Civilization Simulator chronicles Vintage Story multiplayer worlds: a server mod records what every player does, and this site turns it into live stats, factions, accolades and a chronicle of the realm.</p>
     <p>Open source passion project maintained by Jakson Kallio. <a href="https://github.com/jaksonkallio/civilization-simulator">GitHub</a></p>
     <p>Icons by {{iconAuthors}} from <a href="https://game-icons.net">game-icons.net</a>, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</p>
   </footer>

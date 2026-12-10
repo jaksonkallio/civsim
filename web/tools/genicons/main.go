@@ -32,6 +32,21 @@ var picks = []struct{ key, file, author, title string }{
 	{"windsock", "delapouite/windsock", "Delapouite", "Windsock"},
 	{"polar-star", "delapouite/polar-star", "Delapouite", "Polar star"},
 	{"sun", "lorc/sun", "Lorc", "Sun"},
+
+	// The Chronicle.
+	{"quill-ink", "lorc/quill-ink", "Lorc", "Quill and ink"},
+	{"footprint", "lorc/footprint", "Lorc", "Footprint"},
+	{"skull-crack", "lorc/skull-crack", "Lorc", "Cracked skull"},
+	{"broken-bone", "lorc/broken-bone", "Lorc", "Broken bone"},
+	{"drowning", "lorc/drowning", "Lorc", "Drowning"},
+	{"fire-ring", "lorc/fire-ring", "Lorc", "Ring of fire"},
+	{"poison-bottle", "lorc/poison-bottle", "Lorc", "Poison bottle"},
+	{"ribcage", "lorc/ribcage", "Lorc", "Ribcage"},
+	{"bloody-sword", "lorc/bloody-sword", "Lorc", "Bloody sword"},
+	{"flying-flag", "lorc/flying-flag", "Lorc", "Flying flag"},
+	{"shaking-hands", "delapouite/shaking-hands", "Delapouite", "Shaking hands"},
+	{"sands-of-time", "lorc/sands-of-time", "Lorc", "Sands of time"},
+	{"stone-block", "lorc/stone-block", "Lorc", "Stone block"},
 }
 
 var (

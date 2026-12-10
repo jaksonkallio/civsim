@@ -16,6 +16,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
+	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/site"
@@ -107,7 +108,10 @@ func run() error {
 	hub := live.NewHub()
 	// Five minutes of positions per player, in memory, for the trails on the realm map.
 	trails := live.NewTrails(5 * time.Minute)
-	h := ingest.NewHandler(st, hub, trails, log)
+	// The Chronicle is projected from stored stats on its own goroutine, prompted by ingest.
+	projector := chronicle.NewProjector(st, hub, log)
+	go projector.Run(ctx)
+	h := ingest.NewHandler(st, notifiers{hub, projector}, trails, log)
 	api.POST("/events", h.PostEvents, middleware.BodyLimit(maxBatchBytes))
 
 	// Times display in the server's local zone (override with TZ, e.g. TZ=America/Chicago).
@@ -124,4 +128,13 @@ func run() error {
 	}
 	log.Info("shut down")
 	return nil
+}
+
+// notifiers tells several listeners which players' stats changed.
+type notifiers []ingest.Notifier
+
+func (ns notifiers) PlayersChanged(worldID string, playerUIDs []string) {
+	for _, n := range ns {
+		n.PlayersChanged(worldID, playerUIDs)
+	}
 }

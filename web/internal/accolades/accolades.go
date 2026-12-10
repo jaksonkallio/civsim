@@ -178,3 +178,13 @@ func Held(standings []Standing, playerUID string) []Definition {
 	}
 	return held
 }
+
+// ByKey looks up an accolade's definition by its key.
+func ByKey(key string) (Definition, bool) {
+	for _, d := range Definitions {
+		if d.Key == key {
+			return d, true
+		}
+	}
+	return Definition{}, false
+}
