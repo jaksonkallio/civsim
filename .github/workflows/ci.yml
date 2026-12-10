@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch or pull request supersedes a run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Go backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    # The integration tests (internal/store, internal/chronicle) run against a real Postgres.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      # Each test makes and drops its own schema in this database.
+      CIVSIM_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installs the Go version go.mod asks for, and caches the module download and build caches,
+      # keyed on go.sum.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: web/go.mod
+          cache: true
+          cache-dependency-path: web/go.sum
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files aren't gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test
+        run: go test -race ./...
+
+  mod:
+    name: Mod
+    runs-on: ubuntu-latest
+    env:
+      # The game version the mod compiles against.
+      VS_VERSION: "1.22.7"
+      VINTAGE_STORY: ${{ github.workspace }}/.vintagestory
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The mod compiles against VintagestoryAPI.dll, which only comes inside a game download
+      # (it's never shipped in the mod's zip). Cache that one file per game version rather than
+      # fetching the 54 MB server archive on every run.
+      - name: Cache the Vintage Story API
+        id: vs-api
+        uses: actions/cache@v6
+        with:
+          path: .vintagestory
+          key: vintagestory-api-${{ env.VS_VERSION }}
+
+      - name: Download the Vintage Story API
+        if: steps.vs-api.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$VINTAGE_STORY"
+          curl -fsSL "https://cdn.vintagestory.at/gamefiles/stable/vs_server_linux-x64_${VS_VERSION}.tar.gz" \
+            | tar -xz -C "$VINTAGE_STORY" VintagestoryAPI.dll
+
+      - name: Build
+        working-directory: mod
+        run: dotnet build -c Release
+
+      # The release zip, ready to drop into a server's Mods/ folder.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: civsim-mod
+          path: mod/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
