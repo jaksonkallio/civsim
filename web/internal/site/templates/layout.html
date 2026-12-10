@@ -21,9 +21,21 @@
       {{range $i, $c := .Crumbs}}{{if $i}}<span class="sep" aria-hidden="true">›</span>{{end}}{{if $c.URL}}<a href="{{$c.URL}}">{{$c.Label}}</a>{{else}}<span aria-current="page">{{$c.Label}}</span>{{end}}{{end}}
     </nav>
     {{end}}
+    {{if and .World .Section}}
+    <nav class="world-nav" aria-label="Realm">
+      <a href="{{worldURL .World.WorldID}}"{{if eq .Section "players"}} aria-current="page"{{end}}>Adventurers</a>
+      <a href="{{accoladesURL .World.WorldID}}"{{if eq .Section "accolades"}} aria-current="page"{{end}}>Accolades</a>
+      <a href="{{mapURL .World.WorldID}}"{{if eq .Section "map"}} aria-current="page"{{end}}>Map</a>
+    </nav>
+    {{end}}
     {{template "content" .}}
   </main>
-  <footer class="colophon"><span aria-hidden="true">❦</span></footer>
+  <footer class="colophon">
+    <span class="fleuron" aria-hidden="true">❦</span>
+    <p class="about">Civilization Simulator chronicles Vintage Story multiplayer worlds: a server mod records what every player does, and this site turns it into live stats, factions and accolades.</p>
+    <p>Open source passion project maintained by Jakson Kallio. <a href="https://github.com/jaksonkallio/civilization-simulator">GitHub</a></p>
+    <p>Icons by {{iconAuthors}} from <a href="https://game-icons.net">game-icons.net</a>, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</p>
+  </footer>
 </body>
 </html>
 {{end}}

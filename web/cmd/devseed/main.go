@@ -58,6 +58,12 @@ type fakePlayer struct {
 
 func (p fakePlayer) uid() string { return "devseed-" + p.name }
 
+// formerGroups are memberships held for the first half of the history, before the player settled
+// into their current faction: material for the Fickle accolade.
+var formerGroups = map[string][]membership{
+	"Perrin_Wade": {{gildedOak, "member"}, {ashenWards, "member"}},
+}
+
 var roster = []fakePlayer{
 	{"Aldric_Stone", 0.85, []membership{{ironPact, "owner"}}},
 	{"Brynja", 0.7, []membership{{ironPact, "op"}}},
@@ -79,7 +85,7 @@ var roster = []fakePlayer{
 }
 
 var (
-	minedBlocks  = []string{"game:rock-granite", "game:rock-andesite", "game:soil-medium-normal", "game:log-grown-oak-ud", "game:gravel-granite", "game:ore-poor-nativecopper-granite", "game:tallgrass-tall-free", "game:clay-blue-none"}
+	minedBlocks  = []string{"game:crop-carrot-7", "game:crop-flax-9", "game:crop-turnip-5", "game:rock-granite", "game:rock-andesite", "game:soil-medium-normal", "game:log-grown-oak-ud", "game:gravel-granite", "game:ore-poor-nativecopper-granite", "game:tallgrass-tall-free", "game:clay-blue-none"}
 	placedBlocks = []string{"game:planks-oak-ud", "game:cobblestone-granite", "game:soil-medium-none", "game:torch-basic-lit-up", "game:claybricks-fire", "game:chest-east"}
 	creatures    = []string{"game:chicken-rooster", "game:hare-male-ashgrey", "game:wolf-male", "game:drifter-normal", "game:fox-red-adult-female", "game:pig-wild-male", "game:bear-brown-male"}
 )
@@ -136,7 +142,12 @@ type gen struct {
 func (g *gen) emit(typ string, at time.Time, p *fakePlayer, pos *ingest.Position, data any) {
 	g.n++
 	raw, _ := json.Marshal(data)
-	e := ingest.Event{ID: fmt.Sprintf("%s-%07d", g.prefix, g.n), Type: typ, OccurredAt: at, Position: pos, Data: raw}
+	e := ingest.Event{ID: fmt.Sprintf("%s-%07d", g.prefix, g.n), Type: typ, OccurredAt: at, Data: raw}
+	if pos != nil {
+		// Copy: callers move one Position through a session, and events are marshalled later.
+		p := *pos
+		e.Position = &p
+	}
 	if p != nil {
 		e.Player = &ingest.Player{UID: p.uid(), Name: p.name}
 	}
@@ -167,7 +178,11 @@ func history(cfg config, now time.Time) []ingest.Event {
 				if from.Add(length).After(cutoff) {
 					continue
 				}
-				g.session(p, from, length)
+				groups := p.groups
+				if former, ok := formerGroups[p.name]; ok && day > cfg.days/2 {
+					groups = former
+				}
+				g.session(p, groups, from, length)
 			}
 		}
 	}
@@ -176,16 +191,30 @@ func history(cfg config, now time.Time) []ingest.Event {
 }
 
 // session plays one sitting: a join, a snapshot per minute, activity, maybe a death, a leave.
-func (g *gen) session(p *fakePlayer, from time.Time, length time.Duration) {
+func (g *gen) session(p *fakePlayer, groups []membership, from time.Time, length time.Duration) {
 	pos := &ingest.Position{X: 512000 + float64(g.rng.IntN(4000)-2000), Y: 110, Z: 512000 + float64(g.rng.IntN(4000)-2000)}
 	g.emit(ingest.TypePlayerJoin, from, p, pos, ingest.PlayerJoinData{Role: "suplayer"})
 	v := vitals{health: 15, saturation: 1200 + float64(g.rng.IntN(300))}
+	// Some sittings are spent underground or up in the mountains, heading towards a target height
+	// (for Delver and Mountaineer).
+	targetY := 110.0
+	if g.rng.Float64() < 0.3 {
+		targetY = float64(8 + g.rng.IntN(90))
+	} else if g.rng.Float64() < 0.2 {
+		targetY = float64(140 + g.rng.IntN(100))
+	}
 	for m := time.Duration(0); m < length; m += time.Minute {
 		at := from.Add(m + time.Duration(g.rng.IntN(50))*time.Second)
 		v.step(g.rng)
 		pos.X += float64(g.rng.IntN(21) - 10)
 		pos.Z += float64(g.rng.IntN(21) - 10)
-		g.emit(ingest.TypePlayerSnapshot, at, p, pos, snapshotData(p, v))
+		switch {
+		case pos.Y > targetY:
+			pos.Y = math.Max(targetY, pos.Y-float64(1+g.rng.IntN(6)))
+		case pos.Y < targetY:
+			pos.Y = math.Min(targetY, pos.Y+float64(1+g.rng.IntN(6)))
+		}
+		g.emit(ingest.TypePlayerSnapshot, at, p, pos, snapshotData(groups, v))
 		for k := g.rng.IntN(6); k > 0; k-- {
 			g.emit(ingest.TypeBlockBroken, at.Add(time.Duration(k)*time.Second), p, pos, ingest.BlockBrokenData{BlockCode: pick(g.rng, minedBlocks)})
 		}
@@ -255,9 +284,9 @@ func (v *vitals) step(rng *rand.Rand) {
 	v.saturation = math.Max(0, math.Min(1500, v.saturation))
 }
 
-func snapshotData(p *fakePlayer, v vitals) ingest.PlayerSnapshotData {
+func snapshotData(memberships []membership, v vitals) ingest.PlayerSnapshotData {
 	groups := []ingest.SnapshotGroup{}
-	for _, m := range p.groups {
+	for _, m := range memberships {
 		s := m.f.style
 		groups = append(groups, ingest.SnapshotGroup{UID: m.f.uid, Name: m.f.name, Level: m.level,
 			PrimaryColor: s.PrimaryColor, SecondaryColor: s.SecondaryColor, Crest: s.Crest, Motto: s.Motto})
@@ -279,6 +308,8 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 		v      vitals
 		pos    ingest.Position
 		joined time.Time
+		// heading (radians) drifts a little each tick, so players walk in curves the map can trail.
+		heading float64
 	}
 	online := map[string]*onlinePlayer{}
 	join := func(now time.Time) {
@@ -287,7 +318,7 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 			if _, ok := online[p.name]; ok {
 				continue
 			}
-			op := &onlinePlayer{p: p, v: vitals{health: 15, saturation: 1300}, joined: now,
+			op := &onlinePlayer{p: p, v: vitals{health: 15, saturation: 1300}, joined: now, heading: g.rng.Float64() * 2 * math.Pi,
 				pos: ingest.Position{X: 512000 + float64(g.rng.IntN(2000)), Y: 110, Z: 512000 + float64(g.rng.IntN(2000))}}
 			online[p.name] = op
 			g.emit(ingest.TypePlayerJoin, now, p, &op.pos, ingest.PlayerJoinData{Role: "suplayer"})
@@ -325,8 +356,14 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 		now := time.Now().UTC()
 		for _, op := range online {
 			op.v.step(g.rng)
-			op.pos.X += float64(g.rng.IntN(11) - 5)
-			g.emit(ingest.TypePlayerSnapshot, now, op.p, &op.pos, snapshotData(op.p, op.v))
+			// Walk 10-25 blocks along a slowly turning heading; now and then stand still.
+			op.heading += (g.rng.Float64() - 0.5) * 0.8
+			if g.rng.Float64() > 0.1 {
+				step := 10 + g.rng.Float64()*15
+				op.pos.X += math.Round(step * math.Cos(op.heading))
+				op.pos.Z += math.Round(step * math.Sin(op.heading))
+			}
+			g.emit(ingest.TypePlayerSnapshot, now, op.p, &op.pos, snapshotData(op.p.groups, op.v))
 			if g.rng.Float64() < 0.5 {
 				g.emit(ingest.TypeBlockBroken, now, op.p, &op.pos, ingest.BlockBrokenData{BlockCode: pick(g.rng, minedBlocks)})
 			}

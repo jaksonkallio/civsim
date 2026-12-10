@@ -1,0 +1,35 @@
+{{define "content"}}
+<h1>Accolades <small>of {{.World.DisplayName}}</small></h1>
+<p class="lede">Titles held by the realm's best. A title passes to whoever does better, the moment they do.</p>
+
+{{/* Opens the live stream; the server patches #accolades-live as standings change. */}}
+<div data-init="@get('{{.LiveURL}}', {retry: 'always', retryMaxCount: 1000})"></div>
+{{template "accolades-live" .Live}}
+{{end}}
+
+{{define "accolades-live"}}
+<section id="accolades-live" class="accolade-grid">
+  {{range .Accolades}}
+  <section class="accolade-card{{if not .Champion}} unclaimed{{end}}">
+    <header class="accolade-head">
+      <span class="accolade-icon">{{template "icon" .Icon}}</span>
+      <div>
+        <h2>{{.Title}}</h2>
+        <p class="muted small">{{.Description}}</p>
+      </div>
+    </header>
+    {{with .Champion}}
+    <p class="champion">
+      <a class="name" href="{{.URL}}">{{.Name}}</a>
+      <span class="num value">{{.Value}}</span>
+    </p>
+    {{else}}
+    <p class="champion muted">Unclaimed</p>
+    {{end}}
+    {{with .RunnerUp}}
+    <p class="runner-up muted small" title="Runner-up"><span class="sr-only">Runner-up: </span><a href="{{.URL}}">{{.Name}}</a> · <span class="num">{{.Value}}</span></p>
+    {{end}}
+  </section>
+  {{end}}
+</section>
+{{end}}

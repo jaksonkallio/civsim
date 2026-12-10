@@ -16,6 +16,17 @@
      With colours but no crest, the shield is parted diagonally in the two. Takes a heraldryView. */}}
 {{define "shield"}}{{if .HasShield}}<span class="shield{{if not .Glyph}} parted{{end}}"{{with .Style}} style="{{.}}"{{end}} aria-hidden="true">{{.Glyph}}</span>{{end}}{{end}}
 
+{{/* A listed player's current state, on the line under their name: online status, then vitals.
+     Who they are (name, rank, accolade) stays on the name line above. */}}
+{{define "state"}}<div class="state">{{template "status" .}}{{template "vitals" .}}</div>{{end}}
+
+{{/* A game-icons.net icon by key, drawn in the current text colour. Decorative: the text next to
+     it always says the same thing. */}}
+{{define "icon"}}{{with icon .}}<svg class="icon" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="{{.Path}}"/></svg>{{end}}{{end}}
+
+{{/* The most prominent accolade a player holds, as a small badge beside their name. */}}
+{{define "accolade"}}{{with .Accolade}} <span class="accolade" title="{{.Title}}: {{.Description}}">{{template "icon" .Icon}}{{.Title}}</span>{{end}}{{end}}
+
 {{/* A faction rank marker: a crown for the group's leader, a star for its officers. */}}
 {{define "rank"}}{{if eq . "owner"}} <span class="rank leader" title="Faction leader">♛</span>{{else if eq . "op"}} <span class="rank officer" title="Officer">✦</span>{{end}}{{end}}
 

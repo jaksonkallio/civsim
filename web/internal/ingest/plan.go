@@ -106,6 +106,8 @@ type WorldInfo struct {
 	WorldName   string
 	Seed        *int64
 	GameVersion string
+	// The default spawn, where the in-game HUD's coordinates are measured from; nil if not sent.
+	SpawnX, SpawnZ *float64
 }
 
 // GroupMembership is one group a player belongs to. Groups are Vintage Story's player groups,
@@ -199,6 +201,10 @@ func (p *Plan) add(e *Event) error {
 			return err
 		}
 		p.World = &WorldInfo{WorldName: d.WorldName, Seed: d.Seed, GameVersion: d.GameVersion}
+		if d.DefaultSpawn != nil {
+			x, z := d.DefaultSpawn.X, d.DefaultSpawn.Z
+			p.World.SpawnX, p.World.SpawnZ = &x, &z
+		}
 		p.Lifecycle = append(p.Lifecycle, Lifecycle{Base: base, Kind: "start", GameVersion: d.GameVersion})
 		return nil
 	case TypeServerStop:

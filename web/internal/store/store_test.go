@@ -62,7 +62,7 @@ func openTestStore(t *testing.T) *Store {
 func post(t *testing.T, st *Store, body string) (int, string) {
 	t.Helper()
 	e := echo.New()
-	h := ingest.NewHandler(st, nil, slog.New(slog.DiscardHandler))
+	h := ingest.NewHandler(st, nil, nil, slog.New(slog.DiscardHandler))
 	e.POST("/api/v1/events", h.PostEvents)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -127,6 +127,10 @@ func TestIngestEndToEnd(t *testing.T) {
 	}
 
 	// World namespace, filled in from server_start.
+	// server_start carries the default spawn, which the site measures north/south from.
+	if got := scalar[float64](t, st, "SELECT spawn_z FROM worlds WHERE world_id = $1", world); got != 512000 {
+		t.Errorf("spawn_z = %v, want 512000", got)
+	}
 	if got := scalar[string](t, st, "SELECT world_name FROM worlds WHERE world_id = $1 AND server_id = 'test-server'", world); got != "A new world" {
 		t.Errorf("world_name = %q", got)
 	}
@@ -416,5 +420,129 @@ func TestFactionHeraldry(t *testing.T) {
 	post1(snap("h3", "2026-12-10T05:01:05Z", `[{"uid":1,"name":"The Iron Pact","level":"owner"}]`))
 	if got := heraldry(); got != "///" {
 		t.Errorf("after reset: %q", got)
+	}
+}
+
+func TestAccoladeMetrics(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	const world = "world-accolades"
+	// Snapshot at a given position; travel only counts x and z.
+	at := func(id, when string, x, y, z float64, dim int) string {
+		return fmt.Sprintf(`{"id":%q,"type":"player_snapshot","occurred_at":%q,%s,"position":{"x":%g,"y":%g,"z":%g,"dimension":%d},"data":{"health":15,"max_health":15}}`,
+			id, when, alice, x, y, z, dim)
+	}
+	body := batch(world,
+		at("t1", "2026-12-10T06:00:05Z", 0, 100, 0, 0),
+		at("t2", "2026-12-10T06:01:05Z", 30, 90, 40, 0),    // +50 blocks
+		at("t3", "2026-12-10T06:02:05Z", 30, 20, 140, 0),   // +100 (and down to Y 20)
+		at("t4", "2026-12-10T06:03:05Z", 5000, 20, 140, 0), // teleport: dropped
+		at("t5", "2026-12-10T06:04:05Z", 5000, 20, 150, 0), // +10
+		at("t6", "2026-12-10T06:30:05Z", 5100, 20, 150, 0), // after an offline gap: dropped
+		at("t7", "2026-12-10T06:31:05Z", 5100, 20, 160, 1), // into another dimension: dropped
+		event("k1", "creature_killed", "2026-12-10T06:00:10Z", alice, `{"entity_code":"game:drifter-normal"}`),
+		event("k2", "creature_killed", "2026-12-10T06:00:11Z", alice, `{"entity_code":"game:wolf-male"}`),
+		event("k3", "creature_killed", "2026-12-10T06:00:12Z", alice, `{"entity_code":"game:chicken-rooster"}`),
+		event("k4", "creature_killed", "2026-12-10T06:00:13Z", alice, `{"entity_code":"game:strawdummy"}`), // not a creature
+		event("b1", "block_broken", "2026-12-10T06:00:20Z", alice, `{"block_code":"game:crop-carrot-7"}`),
+		event("b2", "block_broken", "2026-12-10T06:00:21Z", alice, `{"block_code":"game:ore-poor-nativecopper-granite"}`),
+		event("b3", "block_broken", "2026-12-10T06:00:22Z", alice, `{"block_code":"game:rock-granite"}`),
+		event("p1", "block_placed", "2026-12-10T06:00:23Z", alice, `{"block_code":"game:planks-oak-ud"}`),
+		event("d1", "player_death", "2026-12-10T06:00:30Z", bob, `{"damage_source":"Player","pvp":true,"killer_player":{"uid":"+aliceUID","name":"Alice"}}`),
+		event("d2", "player_death", "2026-12-10T06:00:40Z", bob, `{"damage_source":"Player","killer_player":{"uid":"bobUID","name":"Bob"}}`), // self-kill
+	)
+	if code, resp := post(t, st, body); code != http.StatusOK {
+		t.Fatalf("post: %d %s", code, resp)
+	}
+
+	ms, err := st.AccoladeMetrics(ctx, world, MetricsQuery{
+		MonsterCodes:     []string{"game:drifter-%"},
+		NonCreatureCodes: []string{"game:strawdummy%"},
+		MaxStepBlocks:    1500,
+		MaxStepGap:       2 * time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a, b *PlayerMetrics
+	for i := range ms {
+		switch ms[i].Name {
+		case "Alice":
+			a = &ms[i]
+		case "Bob":
+			b = &ms[i]
+		}
+	}
+	if a == nil || b == nil {
+		t.Fatalf("metrics = %+v", ms)
+	}
+	if a.TravelBlocks != 160 {
+		t.Errorf("travel = %v, want 160 (50 + 100 + 10; teleport, gap and dimension change dropped)", a.TravelBlocks)
+	}
+	if a.MonstersSlain != 1 || a.AnimalsSlain != 2 {
+		t.Errorf("monsters = %d, animals = %d, want 1 and 2 (the straw dummy is neither)", a.MonstersSlain, a.AnimalsSlain)
+	}
+	if a.CropsHarvested != 1 || a.OresMined != 1 || a.BlocksBroken != 3 || a.BlocksPlaced != 1 {
+		t.Errorf("crops=%d ores=%d broken=%d placed=%d", a.CropsHarvested, a.OresMined, a.BlocksBroken, a.BlocksPlaced)
+	}
+	if a.PvPKills != 1 || b.PvPKills != 0 {
+		t.Errorf("pvp kills: alice %d, bob %d (a self-kill isn't a kill)", a.PvPKills, b.PvPKills)
+	}
+	if a.MinutesPlayed != 7 || a.DeepestY == nil || *a.DeepestY != 20 {
+		t.Errorf("minutes=%d deepest=%v", a.MinutesPlayed, a.DeepestY)
+	}
+	// North and south only count the overworld: the step at Z 160 is in dimension 1.
+	if a.NorthmostZ == nil || *a.NorthmostZ != 0 || a.SouthmostZ == nil || *a.SouthmostZ != 150 {
+		t.Errorf("northmost=%v southmost=%v, want 0 and 150", a.NorthmostZ, a.SouthmostZ)
+	}
+	if b.DeepestY != nil || b.MinutesPlayed != 0 {
+		t.Errorf("bob has no snapshots: deepest=%v minutes=%d", b.DeepestY, b.MinutesPlayed)
+	}
+}
+
+func TestAccoladeMetricsNewer(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	const world = "world-accolades-2"
+	snap := func(id, when string, y float64, groups string) string {
+		return fmt.Sprintf(`{"id":%q,"type":"player_snapshot","occurred_at":%q,%s,"position":{"x":0,"y":%g,"z":0,"dimension":0},"data":{"health":15,"groups":%s}}`,
+			id, when, alice, y, groups)
+	}
+	mustPost := func(events ...string) {
+		t.Helper()
+		if code, resp := post(t, st, batch(world, events...)); code != http.StatusOK {
+			t.Fatalf("post: %d %s", code, resp)
+		}
+	}
+	// Alice joins the Pact, then also the Traders, then leaves the Pact: three snapshots, two
+	// distinct factions, of which she's now in one.
+	mustPost(
+		snap("n1", "2026-12-10T07:00:05Z", 90, `[{"uid":1,"name":"The Iron Pact","level":"member"}]`),
+		snap("n2", "2026-12-10T07:01:05Z", 205, `[{"uid":1,"name":"The Iron Pact","level":"member"},{"uid":2,"name":"Traders","level":"member"}]`),
+		event("c1", "chat_message", "2026-12-10T07:01:10Z", alice, `{"length":5}`),
+		event("c2", "chat_message", "2026-12-10T07:01:20Z", alice, `{"length":9}`),
+		event("x1", "player_death", "2026-12-10T07:01:30Z", alice, `{"damage_source":"Fall"}`),
+	)
+	mustPost(snap("n3", "2026-12-10T07:02:05Z", 120, `[{"uid":2,"name":"Traders","level":"member"}]`))
+
+	ms, err := st.AccoladeMetrics(ctx, world, MetricsQuery{MaxStepBlocks: 1500, MaxStepGap: 2 * time.Minute})
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("metrics = %+v, %v", ms, err)
+	}
+	m := ms[0]
+	if m.FactionsJoined != 2 {
+		t.Errorf("factions joined = %d, want 2 (leaving the Pact doesn't erase having joined it)", m.FactionsJoined)
+	}
+	if m.HighestY == nil || *m.HighestY != 205 || m.MessagesSent != 2 || m.Deaths != 1 {
+		t.Errorf("highest=%v messages=%d deaths=%d", m.HighestY, m.MessagesSent, m.Deaths)
+	}
+	// The current membership carries when it began (first seen in the 07:01 snapshot), for the
+	// map's longest-membership tie-break.
+	if ms, err := st.ListGroupMembers(ctx, world); err != nil || len(ms) != 1 || ms[0].JoinedAt == nil ||
+		!ms[0].JoinedAt.Equal(time.Date(2026, 12, 10, 7, 1, 5, 0, time.UTC)) {
+		t.Errorf("ListGroupMembers = %+v, %v; want Traders joined at 07:01:05", ms, err)
+	}
+	if got := scalar[int](t, st, "SELECT count(*) FROM player_group_members WHERE world_id = $1", world); got != 1 {
+		t.Errorf("current memberships = %d, want 1 (history is separate)", got)
 	}
 }

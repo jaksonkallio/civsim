@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/starfederation/datastar-go/datastar"
 
+	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
@@ -44,6 +46,7 @@ type Store interface {
 	PlayerTopSubjects(ctx context.Context, worldID, playerUID, action string, limit int) ([]store.SubjectCount, error)
 	PlayerRecentDeaths(ctx context.Context, worldID, playerUID string, limit int) ([]store.DeathRecord, error)
 	ListGroupMembers(ctx context.Context, worldID string) ([]store.GroupMember, error)
+	AccoladeMetrics(ctx context.Context, worldID string, q store.MetricsQuery) ([]store.PlayerMetrics, error)
 }
 
 const (
@@ -56,37 +59,44 @@ const (
 )
 
 type Site struct {
-	store Store
-	hub   *live.Hub
-	log   *slog.Logger
-	loc   *time.Location
-	done  <-chan struct{}
-	now   func() time.Time
+	store  Store
+	hub    *live.Hub
+	trails *live.Trails // recent positions for the map; may be nil
+	log    *slog.Logger
+	loc    *time.Location
+	done   <-chan struct{}
+	now    func() time.Time
 
 	pages  map[string]*template.Template
 	assets map[string]string // static file name -> versioned URL
+
+	accolades accoladeCache
 }
 
 // New builds the site. done closes on server shutdown, ending open streams so graceful shutdown
 // doesn't wait on them. Times display in loc.
-func New(st Store, hub *live.Hub, log *slog.Logger, loc *time.Location, done <-chan struct{}) (*Site, error) {
-	s := &Site{store: st, hub: hub, log: log, loc: loc, done: done, now: time.Now, pages: map[string]*template.Template{}}
+func New(st Store, hub *live.Hub, trails *live.Trails, log *slog.Logger, loc *time.Location, done <-chan struct{}) (*Site, error) {
+	s := &Site{store: st, hub: hub, trails: trails, log: log, loc: loc, done: done, now: time.Now, pages: map[string]*template.Template{}}
 	if err := s.hashAssets(); err != nil {
 		return nil, err
 	}
 	funcs := template.FuncMap{
-		"asset":    func(name string) string { return s.assets[name] },
-		"count":    formatCount,
-		"pretty":   prettyCode,
-		"minutes":  formatMinutes,
-		"date":     func(t time.Time) string { return t.In(s.loc).Format("Jan 2, 2006") },
-		"when":     func(t time.Time) string { return t.In(s.loc).Format("Jan 2, 15:04") },
-		"ago":      func(t time.Time) string { return formatAgo(t, s.now()) },
-		"cause":    deathCause,
-		"pct":      func(v float64) string { return fmt.Sprintf("%.1f%%", v) },
-		"worldURL": worldURL,
+		"asset":        func(name string) string { return s.assets[name] },
+		"count":        formatCount,
+		"pretty":       prettyCode,
+		"minutes":      formatMinutes,
+		"date":         func(t time.Time) string { return t.In(s.loc).Format("Jan 2, 2006") },
+		"when":         func(t time.Time) string { return t.In(s.loc).Format("Jan 2, 15:04") },
+		"ago":          func(t time.Time) string { return formatAgo(t, s.now()) },
+		"cause":        deathCause,
+		"pct":          func(v float64) string { return fmt.Sprintf("%.1f%%", v) },
+		"worldURL":     worldURL,
+		"accoladesURL": func(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/accolades" },
+		"mapURL":       func(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/map" },
+		"icon":         lookupIcon,
+		"iconAuthors":  iconAuthors,
 	}
-	for _, page := range []string{"worlds.html", "players.html", "player.html", "message.html"} {
+	for _, page := range []string{"worlds.html", "players.html", "player.html", "accolades.html", "map.html", "message.html"} {
 		t, err := template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+page)
 		if err != nil {
 			return nil, fmt.Errorf("parsing %s: %w", page, err)
@@ -136,6 +146,10 @@ func (s *Site) Register(e *echo.Echo) {
 	// Streams live outside /players/ so a player named "live" can't collide with them.
 	e.GET("/worlds/:worldID/live/players", s.playersStream)
 	e.GET("/worlds/:worldID/live/players/:username", s.playerStream)
+	e.GET("/worlds/:worldID/accolades", s.accoladesPage)
+	e.GET("/worlds/:worldID/live/accolades", s.accoladesStream)
+	e.GET("/worlds/:worldID/map", s.mapPage)
+	e.GET("/worlds/:worldID/live/map", s.mapStream)
 }
 
 // layout is what every page passes to the layout template.
@@ -144,6 +158,8 @@ type layout struct {
 	World  *store.World  // the selected world, if any
 	Worlds []store.World // for the world switcher
 	Crumbs []crumb
+	// Section highlights a tab in the world navigation: "players", "accolades" or "map".
+	Section string
 }
 
 type crumb struct {
@@ -204,6 +220,15 @@ func (s *Site) loadPlayersLive(ctx context.Context, world store.World) (playersL
 			l.Online++
 		}
 	}
+	standings, err := s.accolades.get(ctx, s.store, world.WorldID, now)
+	if err != nil {
+		return playersLive{}, err
+	}
+	for i := range views {
+		if held := accolades.Held(standings, views[i].UID); len(held) > 0 {
+			views[i].Accolade = &held[0] // the most prominent, by definition order
+		}
+	}
 	l.Factions, l.Wanderers = buildFactions(views, members)
 	return l, nil
 }
@@ -221,7 +246,7 @@ func (s *Site) playersPage(c *echo.Context) error {
 	d := playersData{
 		layout: layout{
 			Title: "Adventurers of " + world.DisplayName(), World: &world, Worlds: worlds,
-			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), ""}},
+			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Adventurers", ""}}, Section: "players",
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "players"),
 		Live:    l,
@@ -247,9 +272,10 @@ type playerData struct {
 
 // playerLive is the part of the player page that streams.
 type playerLive struct {
-	World    store.World
-	Player   playerView
-	Factions []factionRole // the player's memberships, leader roles first
+	World     store.World
+	Player    playerView
+	Factions  []factionRole          // the player's memberships, leader roles first
+	Accolades []accolades.Definition // titles the player holds, most prominent first
 }
 
 func (s *Site) loadPlayerLive(ctx context.Context, world store.World, p store.PlayerSummary) (playerLive, error) {
@@ -258,6 +284,11 @@ func (s *Site) loadPlayerLive(ctx context.Context, world store.World, p store.Pl
 		return playerLive{}, err
 	}
 	l := playerLive{World: world, Player: newPlayerView(world.WorldID, p, s.now())}
+	standings, err := s.accolades.get(ctx, s.store, world.WorldID, s.now())
+	if err != nil {
+		return playerLive{}, err
+	}
+	l.Accolades = accolades.Held(standings, p.UID)
 	for _, m := range members {
 		if m.PlayerUID == p.UID {
 			l.Factions = append(l.Factions, factionRole{GroupMember: m, Heraldry: resolveHeraldry(m)})
@@ -298,7 +329,7 @@ func (s *Site) playerPage(c *echo.Context) error {
 	d := playerData{
 		layout: layout{
 			Title: p.Name + " · " + world.DisplayName(), World: &world, Worlds: worlds,
-			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {p.Name, ""}},
+			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Adventurers", worldURL(world.WorldID)}, {p.Name, ""}}, Section: "players",
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "players", p.Name),
 		Live:    pl,

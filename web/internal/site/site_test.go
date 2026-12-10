@@ -12,6 +12,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
@@ -133,6 +135,11 @@ type fakeStore struct {
 	worlds  []store.World
 	players []store.PlayerSummary
 	members []store.GroupMember
+	metrics []store.PlayerMetrics
+}
+
+func (f *fakeStore) AccoladeMetrics(context.Context, string, store.MetricsQuery) ([]store.PlayerMetrics, error) {
+	return f.metrics, nil
 }
 
 func (f *fakeStore) ListGroupMembers(context.Context, string) ([]store.GroupMember, error) {
@@ -185,6 +192,7 @@ func newTestSite(t *testing.T) (*Site, *echo.Echo, *live.Hub, *fakeStore) {
 		players: []store.PlayerSummary{
 			{UID: "u1", Name: "Alice", FirstSeenAt: now.Add(-time.Hour), LastSeenAt: now, OnlineMinutes: 75,
 				LastSnapshotAt: ptr(now.Add(-5 * time.Second)), Health: ptr(12.0), MaxHealth: ptr(15.0), Saturation: ptr(900.0),
+				LastX: ptr(512100.0), LastZ: ptr(511900.0), LastDimension: ptr(0),
 				BlocksBroken: 1234, CreaturesKilled: 3},
 			{UID: "u2", Name: "Bob", FirstSeenAt: now.Add(-2 * time.Hour), LastSeenAt: now.Add(-90 * time.Minute), OnlineMinutes: 20,
 				LastSnapshotAt: ptr(now.Add(-90 * time.Minute)), Health: ptr(5.0), MaxHealth: ptr(15.0), Saturation: ptr(300.0)}, // offline, with last-known vitals
@@ -192,8 +200,14 @@ func newTestSite(t *testing.T) (*Site, *echo.Echo, *live.Hub, *fakeStore) {
 	}
 	fs.members = []store.GroupMember{{GroupUID: 7, GroupName: "The Iron Pact", PlayerUID: "u1", Level: "owner",
 		PrimaryColor: "gules", SecondaryColor: "or", Crest: "swords", Motto: "Steel before silver"}} // Bob is a wanderer
+	// Alice holds Builder and Devoted (Builder shows, being defined first); Bob holds Ruthless and
+	// is runner-up for Builder.
+	fs.metrics = []store.PlayerMetrics{
+		{UID: "u1", Name: "Alice", FirstSeenAt: now.Add(-time.Hour), BlocksPlaced: 1234, MinutesPlayed: 75},
+		{UID: "u2", Name: "Bob", FirstSeenAt: now.Add(-2 * time.Hour), BlocksBroken: 10, PvPKills: 1, MinutesPlayed: 20},
+	}
 	hub := live.NewHub()
-	s, err := New(fs, hub, slog.New(slog.DiscardHandler), time.UTC, make(chan struct{}))
+	s, err := New(fs, hub, nil, slog.New(slog.DiscardHandler), time.UTC, make(chan struct{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,10 +238,10 @@ func TestPages(t *testing.T) {
 		}},
 		{"/worlds/w-jan/players/alice", 200, []string{
 			"<h1>Alice</h1>", "Online", "Leader of <strong class=\"faction-name\">", `class="shield"`, "Fox red adult female", "Slain by fox red adult female",
-			`class="chart"`, `class="heatmap"`, `id="player-live"`, `id="player-vitals-now"`, "12 / 15", `aria-current="page">24h</a>`, "<h2>Vitals</h2>",
+			`class="chart"`, `class="heatmap"`, `id="player-live"`, `id="player-vitals-now"`, "12 / 15", `aria-current="page">1h</a>`, "<h2>Vitals</h2>",
 		}},
-		{"/worlds/w-jan/players/alice?range=1h", 200, []string{`aria-current="page">1h</a>`}},
-		{"/worlds/w-jan/players/alice?range=30d", 200, []string{`aria-current="page">24h</a>`}}, // retired range falls back to the default
+		{"/worlds/w-jan/players/alice?range=24h", 200, []string{`aria-current="page">24h</a>`}},
+		{"/worlds/w-jan/players/alice?range=30d", 200, []string{`aria-current="page">1h</a>`}}, // retired range falls back to the default
 		{"/worlds/nope/players", 404, []string{"No such realm"}},
 		{"/worlds/w-jan/players/nobody", 404, []string{"No such adventurer"}},
 		{"/worlds/w-jan", 302, nil},
@@ -422,5 +436,225 @@ func TestListVitalsOnlyForOnlinePlayers(t *testing.T) {
 	}
 	if strings.Contains(body, "Health 5 / 15") {
 		t.Error("offline Bob's vitals are shown")
+	}
+}
+
+func TestAccolades(t *testing.T) {
+	_, e, _, _ := newTestSite(t)
+
+	page := get(e, "/worlds/w-jan/accolades")
+	if page.Code != http.StatusOK {
+		t.Fatalf("accolades page: %d", page.Code)
+	}
+	body := page.Body.String()
+	for _, want := range []string{
+		`id="accolades-live"`, `data-init="@get('/worlds/w-jan/live/accolades'`,
+		"<h2>Builder</h2>", "1,234 blocks", `<span class="sr-only">Runner-up: </span><a href="/worlds/w-jan/players/Bob">Bob</a> · <span class="num">10 blocks</span>`,
+		"<h2>Ruthless</h2>", "1 adventurer</span>", // singular unit
+		"<h2>Hunter</h2>", "Unclaimed",
+		"<h2>Devoted</h2>", "1h</span>",
+		`aria-current="page">Accolades</a>`, // world nav
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("accolades page missing %q", want)
+		}
+	}
+
+	// In the faction list, Alice shows her most prominent title only; Bob his.
+	list := get(e, "/worlds/w-jan/players").Body.String()
+	if !strings.Contains(list, `</svg>Builder</span>`) || strings.Contains(list, "</svg>Devoted</span>") {
+		t.Error("list should show Alice's Builder badge and not her lesser Devoted")
+	}
+	if !strings.Contains(list, `>Ruthless</span>`) {
+		t.Error("list should show Bob's Ruthless badge")
+	}
+	if !strings.Contains(list, `aria-current="page">Adventurers</a>`) {
+		t.Error("players page should mark Adventurers in the world nav")
+	}
+
+	// A player's own page lists every title they hold.
+	own := get(e, "/worlds/w-jan/players/alice").Body.String()
+	if !strings.Contains(own, `class="accolades-held"`) || !strings.Contains(own, ">Builder</a>") || !strings.Contains(own, ">Devoted</a>") {
+		t.Error("player page should list Builder and Devoted")
+	}
+}
+
+func TestAccoladesStream(t *testing.T) {
+	_, e, _, _ := newTestSite(t)
+	srv := httptest.NewServer(e)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/worlds/w-jan/live/accolades", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	first := <-readEvents(resp)
+	if !strings.Contains(first, `id="accolades-live"`) || !strings.Contains(first, "Builder") {
+		t.Errorf("accolades stream's first event:\n%s", first)
+	}
+}
+
+// Every world page sits under the realm in the breadcrumbs, as a sibling of the others.
+func TestBreadcrumbs(t *testing.T) {
+	_, e, _, _ := newTestSite(t)
+	crumbs := func(path string) string {
+		body := get(e, path).Body.String()
+		start := strings.Index(body, `<nav class="crumbs"`)
+		end := strings.Index(body[start:], "</nav>")
+		// Keep just the labels.
+		text := body[start : start+end]
+		var labels []string
+		for _, part := range strings.Split(text, ">") {
+			if l := strings.TrimSpace(strings.SplitN(part, "<", 2)[0]); l != "" && l != "›" {
+				labels = append(labels, l)
+			}
+		}
+		return strings.Join(labels, " / ")
+	}
+	for path, want := range map[string]string{
+		"/worlds/w-jan/players":       "Realms / January 2027 / Adventurers",
+		"/worlds/w-jan/accolades":     "Realms / January 2027 / Accolades",
+		"/worlds/w-jan/map":           "Realms / January 2027 / Map",
+		"/worlds/w-jan/players/alice": "Realms / January 2027 / Adventurers / Alice",
+	} {
+		if got := crumbs(path); got != want {
+			t.Errorf("%s breadcrumbs = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestAccoladeIcons(t *testing.T) {
+	for _, def := range accolades.Definitions {
+		if lookupIcon(def.Icon) == nil {
+			t.Errorf("accolade %q uses icon %q, which isn't in icons_gen.go", def.Key, def.Icon)
+		}
+	}
+	if got := iconAuthors(); got != "Delapouite and Lorc" {
+		t.Errorf("iconAuthors = %q", got)
+	}
+
+	_, e, _, _ := newTestSite(t)
+	page := get(e, "/worlds/w-jan/accolades").Body.String()
+	if n := strings.Count(page, `<svg class="icon" viewBox="0 0 512 512"`); n < len(accolades.Definitions) {
+		t.Errorf("accolades page has %d icons, want at least one per accolade (%d)", n, len(accolades.Definitions))
+	}
+	// The list badge carries its icon too.
+	if list := get(e, "/worlds/w-jan/players").Body.String(); !strings.Contains(list, `title="Builder: Most blocks placed and broken"><svg class="icon"`) {
+		t.Error("Builder badge in the list has no icon")
+	}
+}
+
+// Every page, error pages included, credits the icons and links the source.
+func TestFooterCredits(t *testing.T) {
+	_, e, _, _ := newTestSite(t)
+	for _, path := range []string{"/", "/worlds/w-jan/players", "/worlds/w-jan/players/alice", "/worlds/w-jan/accolades", "/worlds/nope/players"} {
+		body := get(e, path).Body.String()
+		for _, want := range []string{
+			"Civilization Simulator chronicles Vintage Story multiplayer worlds",
+			"Open source passion project maintained by Jakson Kallio",
+			`href="https://github.com/jaksonkallio/civilization-simulator"`,
+			"Icons by Delapouite and Lorc from",
+			`href="https://creativecommons.org/licenses/by/3.0/"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: footer missing %q", path, want)
+			}
+		}
+	}
+}
+
+func TestFormatNorthSouth(t *testing.T) {
+	spawn := 512000.0
+	for _, tc := range []struct {
+		z     float64
+		spawn *float64
+		want  string
+	}{
+		{498213, &spawn, "13,787 blocks north"},
+		{512450, &spawn, "450 blocks south"},
+		{512000, &spawn, "at spawn"},
+		{498213, nil, "Z 498,213"}, // spawn not known yet
+	} {
+		if got := formatNorthSouth(tc.z, tc.spawn); got != tc.want {
+			t.Errorf("formatNorthSouth(%v) = %q, want %q", tc.z, got, tc.want)
+		}
+	}
+}
+
+func TestMapPage(t *testing.T) {
+	_, e, _, fs := newTestSite(t)
+	// Bob is offline but has a last position: he must not be plotted. Carol is online in another
+	// dimension: counted, not plotted.
+	fs.players[1].LastX, fs.players[1].LastZ, fs.players[1].LastDimension = ptr(0.0), ptr(0.0), ptr(0)
+	fs.players = append(fs.players, store.PlayerSummary{UID: "u3", Name: "Carol", FirstSeenAt: now, LastSeenAt: now,
+		LastSnapshotAt: ptr(now), LastX: ptr(1.0), LastZ: ptr(1.0), LastDimension: ptr(2)})
+
+	page := get(e, "/worlds/w-jan/map")
+	if page.Code != http.StatusOK {
+		t.Fatalf("map page: %d", page.Code)
+	}
+	body := page.Body.String()
+	for _, want := range []string{
+		`id="map-live"`, `data-init="@get('/worlds/w-jan/live/map'`, `class="realm-map"`,
+		`href="/worlds/w-jan/players/Alice"`, ">Alice</text>", "1 abroad", "1 in another dimension",
+		`fill="#9b2d20"`, // Alice's faction colour (the Iron Pact's gules)
+		`aria-current="page">Map</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("map page missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{">Bob</text>", ">Carol</text>", "ZgotmplZ"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("map page shouldn't contain %q", unwanted)
+		}
+	}
+
+	srv := httptest.NewServer(e)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/worlds/w-jan/live/map", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if first := <-readEvents(resp); !strings.Contains(first, `id="map-live"`) || !strings.Contains(first, "Alice") {
+		t.Errorf("map stream's first event:\n%s", first)
+	}
+}
+
+// With trails recorded, the map draws Alice's recent movement under her dot.
+func TestMapTrails(t *testing.T) {
+	_, _, hub, fs := newTestSite(t)
+	trails := live.NewTrails(5 * time.Minute)
+	s, err := New(fs, hub, trails, slog.New(slog.DiscardHandler), time.UTC, make(chan struct{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := echo.New()
+	s.Register(e)
+
+	// Trails prunes by the real clock, so this test runs on it too rather than the fixed `now`.
+	real := time.Now()
+	s.now = func() time.Time { return real }
+	trails.RecordTrail("w-jan", []ingest.TrailPoint{
+		{PlayerUID: "u1", X: 512060, Z: 511900, At: real.Add(-20 * time.Second)},
+		{PlayerUID: "u1", X: 512080, Z: 511900, At: real.Add(-15 * time.Second)},
+		{PlayerUID: "u1", X: 512100, Z: 511900, At: real.Add(-10 * time.Second)},
+	})
+	// Keep Alice online by the render clock.
+	fs.players[0].LastSnapshotAt = ptr(real.Add(-5 * time.Second))
+
+	body := get(e, "/worlds/w-jan/map").Body.String()
+	if n := strings.Count(body, `<line x1=`); n < 2 {
+		t.Errorf("want 2 trail segments drawn, found %d line elements", n)
+	}
+	if !strings.Contains(body, `stroke="#9b2d20"`) {
+		t.Error("trail should be drawn in Alice's faction colour")
 	}
 }

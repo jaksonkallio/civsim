@@ -152,3 +152,15 @@ func TestBuildKeepsLatestGroupState(t *testing.T) {
 		t.Error("a snapshot without a groups field must not set group state")
 	}
 }
+
+func TestTrailPoints(t *testing.T) {
+	snap := ev("1", TypePlayerSnapshot, t0, alice, PlayerSnapshotData{})
+	snap.Position = &Position{X: 10, Z: 20, Dimension: 0}
+	noPos := ev("2", TypePlayerSnapshot, t0, bob, PlayerSnapshotData{})
+	block := ev("3", TypeBlockBroken, t0, alice, BlockBrokenData{BlockCode: "game:rock-granite"})
+	block.Position = &Position{X: 1, Z: 1}
+	got := trailPoints([]Event{snap, noPos, block})
+	if len(got) != 1 || got[0].PlayerUID != "uid-alice" || got[0].X != 10 || got[0].Z != 20 || !got[0].At.Equal(t0) {
+		t.Errorf("trailPoints = %+v, want only alice's snapshot", got)
+	}
+}

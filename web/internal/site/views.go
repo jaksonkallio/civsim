@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/factions"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
@@ -51,6 +52,10 @@ type playerView struct {
 	HealthText string
 	SatPct     float64
 	SatText    string
+
+	// Accolade is the most prominent title the player holds, if any; set by the caller, which
+	// has the world's standings.
+	Accolade *accolades.Definition
 }
 
 // maxSaturation is Vintage Story's default saturation cap, used to scale the satiety bar.

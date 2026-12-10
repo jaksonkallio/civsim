@@ -27,10 +27,9 @@
         {{range .Members}}
         <li class="member{{if .Online}} is-online{{end}}">
           <div class="who">
-            <a class="name" href="{{.URL}}">{{.Name}}</a>{{template "rank" .Level}}
-            {{template "status" .}}
+            <a class="name" href="{{.URL}}">{{.Name}}</a>{{template "rank" .Level}}{{template "accolade" .}}
+            {{template "state" .}}
           </div>
-          {{template "vitals" .}}
           <span class="num playtime" title="Time played: {{.PlayTime}}">{{.PlayHours}}</span>
         </li>
         {{end}}
@@ -51,13 +50,10 @@
       {{range .Players}}
       <li class="wanderer{{if .Online}} is-online{{end}}">
         <div class="wanderer-top">
-          <a class="name" href="{{.URL}}">{{.Name}}</a>
-          <span class="wanderer-stats">
-            {{template "vitals" .}}
-            <span class="num playtime" title="Time played: {{.PlayTime}}">{{.PlayHours}}</span>
-          </span>
+          <span><a class="name" href="{{.URL}}">{{.Name}}</a>{{template "accolade" .}}</span>
+          <span class="num playtime" title="Time played: {{.PlayTime}}">{{.PlayHours}}</span>
         </div>
-        {{template "status" .}}
+        {{template "state" .}}
       </li>
       {{end}}
     </ul>

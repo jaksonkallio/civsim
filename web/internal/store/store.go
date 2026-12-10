@@ -114,8 +114,9 @@ func writePlan(ctx context.Context, tx pgx.Tx, worldID string, p *ingest.Plan) e
 	batch := &pgx.Batch{}
 
 	if p.World != nil {
-		batch.Queue(`UPDATE worlds SET world_name = $2, seed = $3, game_version = $4 WHERE world_id = $1`,
-			worldID, nullIfEmpty(p.World.WorldName), p.World.Seed, nullIfEmpty(p.World.GameVersion))
+		batch.Queue(`UPDATE worlds SET world_name = $2, seed = $3, game_version = $4,
+			spawn_x = coalesce($5, spawn_x), spawn_z = coalesce($6, spawn_z) WHERE world_id = $1`,
+			worldID, nullIfEmpty(p.World.WorldName), p.World.Seed, nullIfEmpty(p.World.GameVersion), p.World.SpawnX, p.World.SpawnZ)
 	}
 
 	for _, uid := range p.SortedPlayerUIDs() {
@@ -252,6 +253,14 @@ func queueGroupState(batch *pgx.Batch, worldID, playerUID string, s ingest.Group
 		SELECT $1, g.uid, $2, g.level FROM unnest($4::int[], $5::text[]) AS g(uid, level)
 		WHERE `+groupStateIsNewer,
 		worldID, playerUID, s.ObservedAt, uids, levels)
+	// History keeps every faction the player has been seen in, whatever the order snapshots
+	// arrive in: even a late, older snapshot is evidence of a membership.
+	batch.Queue(`
+		INSERT INTO player_group_history (world_id, group_uid, player_uid, first_seen_at)
+		SELECT $1, g.uid, $2, $3 FROM unnest($4::int[]) AS g(uid)
+		ON CONFLICT (world_id, player_uid, group_uid) DO UPDATE
+		SET first_seen_at = LEAST(player_group_history.first_seen_at, excluded.first_seen_at)`,
+		worldID, playerUID, s.ObservedAt, uids)
 	batch.Queue(`UPDATE world_players SET groups_observed_at = $3 WHERE world_id = $1 AND player_uid = $2
 		AND (groups_observed_at IS NULL OR groups_observed_at < $3)`,
 		worldID, playerUID, s.ObservedAt)
