@@ -13,15 +13,17 @@ import (
 // Stats come in three shapes:
 //
 //   - Counters: high-volume things a player does constantly (breaking blocks, killing creatures).
-//     Only the count per hour survives, in player_action_counts.
+//     Only the count per minute survives, in player_action_counts.
 //   - Discrete events: rarer and important enough to keep every occurrence at full fidelity, one
 //     table per type (deaths, joins, ...).
 //   - Gauges: periodically sampled state (player_snapshot), kept as a full timeseries.
 //
 // The mapping from event type to shape lives in Build.
 
-// CounterBucket is the width of a counter bucket.
-const CounterBucket = time.Hour
+// CounterBucket is the width of a counter bucket. It matches SnapshotBucket so counters and player
+// state line up on the same timeline. Rows exist only for minutes with activity, so this costs
+// little, and coarser views are a date_trunc away.
+const CounterBucket = time.Minute
 
 // SnapshotBucket is the resolution player_snapshots are stored at: the latest sample per player
 // per bucket is kept. The mod samples more often (every 5s by default) for live views; history

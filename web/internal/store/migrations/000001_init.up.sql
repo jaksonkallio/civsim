@@ -45,7 +45,7 @@ CREATE TABLE ingested_events (
 );
 CREATE INDEX ingested_events_received_at_idx ON ingested_events (received_at);
 
--- Counters: hourly buckets of things players do constantly. subject is the block or creature
+-- Counters: per-minute buckets of things players do constantly. subject is the block or creature
 -- code ('' when the action has none); sum over it for per-action totals.
 CREATE TABLE player_action_counts (
     world_id   text NOT NULL REFERENCES worlds,

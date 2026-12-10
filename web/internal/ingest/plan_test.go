@@ -19,25 +19,25 @@ func ev(id, typ string, at time.Time, player *wire.Player, data any) wire.Event 
 	return wire.Event{ID: id, Type: typ, OccurredAt: at, Player: player, Data: raw}
 }
 
-func TestBuildCountersBucketByHourAndSubject(t *testing.T) {
+func TestBuildCountersBucketByMinuteAndSubject(t *testing.T) {
 	p := Build([]wire.Event{
 		ev("1", wire.TypeBlockBroken, t0, alice, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
-		ev("2", wire.TypeBlockBroken, t0.Add(10*time.Minute), alice, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
-		ev("3", wire.TypeBlockBroken, t0.Add(20*time.Minute), alice, wire.BlockBrokenData{BlockCode: "game:soil-low-normal"}),
-		ev("4", wire.TypeBlockBroken, t0.Add(time.Hour), alice, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
+		ev("2", wire.TypeBlockBroken, t0.Add(10*time.Second), alice, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
+		ev("3", wire.TypeBlockBroken, t0.Add(20*time.Second), alice, wire.BlockBrokenData{BlockCode: "game:soil-low-normal"}),
+		ev("4", wire.TypeBlockBroken, t0.Add(time.Minute), alice, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
 		ev("5", wire.TypeBlockBroken, t0, bob, wire.BlockBrokenData{BlockCode: "game:rock-granite"}),
 		ev("6", wire.TypeCreatureKilled, t0, alice, wire.CreatureKilledData{EntityCode: "game:wolf-male"}),
 		ev("7", wire.TypeChatMessage, t0, alice, wire.ChatMessageData{Length: 5}),
 	})
 
-	hour := t0.Truncate(time.Hour)
+	minute := t0.Truncate(time.Minute)
 	want := map[CounterKey]int64{
-		{"uid-alice", ActionBlockBroken, "game:rock-granite", hour}:                2,
-		{"uid-alice", ActionBlockBroken, "game:soil-low-normal", hour}:             1,
-		{"uid-alice", ActionBlockBroken, "game:rock-granite", hour.Add(time.Hour)}: 1,
-		{"uid-bob", ActionBlockBroken, "game:rock-granite", hour}:                  1,
-		{"uid-alice", ActionCreatureKilled, "game:wolf-male", hour}:                1,
-		{"uid-alice", ActionChatMessage, "", hour}:                                 1,
+		{"uid-alice", ActionBlockBroken, "game:rock-granite", minute}:                  2,
+		{"uid-alice", ActionBlockBroken, "game:soil-low-normal", minute}:               1,
+		{"uid-alice", ActionBlockBroken, "game:rock-granite", minute.Add(time.Minute)}: 1,
+		{"uid-bob", ActionBlockBroken, "game:rock-granite", minute}:                    1,
+		{"uid-alice", ActionCreatureKilled, "game:wolf-male", minute}:                  1,
+		{"uid-alice", ActionChatMessage, "", minute}:                                   1,
 	}
 	if len(p.Counters) != len(want) {
 		t.Fatalf("got %d counter rows, want %d: %v", len(p.Counters), len(want), p.Counters)

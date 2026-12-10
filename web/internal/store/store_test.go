@@ -109,7 +109,7 @@ func TestIngestEndToEnd(t *testing.T) {
 		event("e2", "player_join", "2026-12-10T02:23:26.6352075Z", alice, `{"role":"suplayer"}`),
 		event("e3", "player_first_join", "2026-12-10T02:23:26.6503552Z", alice, `{}`),
 		event("e4", "block_broken", "2026-12-10T02:23:41.1Z", alice, `{"block_code":"game:fern-eaglefern","held_item_code":null}`),
-		event("e5", "block_broken", "2026-12-10T02:50:00Z", alice, `{"block_code":"game:fern-eaglefern","held_item_code":"game:stick"}`),
+		event("e5", "block_broken", "2026-12-10T02:23:55Z", alice, `{"block_code":"game:fern-eaglefern","held_item_code":"game:stick"}`),
 		event("e6", "creature_killed", "2026-12-10T02:51:00Z", alice, `{"entity_code":"game:chicken-rooster","entity_id":42,"damage_source":"Player","damage_type":"BluntAttack"}`),
 		event("e7", "player_snapshot", "2026-12-10T02:24:00Z", alice, `{"game_mode":"Survival","health":15,"max_health":15,"saturation":1478.3516}`),
 		event("e8", "player_join", "2026-12-10T02:30:00Z", bob, `{"role":"suplayer"}`),
@@ -131,10 +131,10 @@ func TestIngestEndToEnd(t *testing.T) {
 		t.Errorf("world_name = %q", got)
 	}
 
-	// Counters: two fern breaks in the 02:00 hour collapse into one row.
+	// Counters: two fern breaks in the 02:23 minute collapse into one row.
 	if got := scalar[int64](t, st, `SELECT count FROM player_action_counts
 		WHERE world_id = $1 AND player_uid = '+aliceUID' AND action = 'block_broken' AND subject = 'game:fern-eaglefern'
-		AND bucket = '2026-12-10T02:00:00Z'`, world); got != 2 {
+		AND bucket = '2026-12-10T02:23:00Z'`, world); got != 2 {
 		t.Errorf("fern count = %d, want 2", got)
 	}
 	if got := scalar[int64](t, st, `SELECT count FROM player_action_counts WHERE action = 'creature_killed' AND subject = 'game:chicken-rooster'`); got != 1 {
@@ -169,14 +169,14 @@ func TestIngestEndToEnd(t *testing.T) {
 		t.Errorf("after replay block_broken total = %d, want 2", got)
 	}
 
-	// New events in the same hour increment the existing bucket.
+	// New events in the same minute increment the existing bucket.
 	code, body = post(t, st, batch(world,
-		event("e20", "block_broken", "2026-12-10T02:59:59Z", alice, `{"block_code":"game:fern-eaglefern"}`),
+		event("e20", "block_broken", "2026-12-10T02:23:59Z", alice, `{"block_code":"game:fern-eaglefern"}`),
 	))
 	if code != http.StatusOK {
 		t.Fatalf("third post: %d %s", code, body)
 	}
-	if got := scalar[int64](t, st, `SELECT count FROM player_action_counts WHERE subject = 'game:fern-eaglefern' AND bucket = '2026-12-10T02:00:00Z'`); got != 3 {
+	if got := scalar[int64](t, st, `SELECT count FROM player_action_counts WHERE subject = 'game:fern-eaglefern' AND bucket = '2026-12-10T02:23:00Z'`); got != 3 {
 		t.Errorf("fern count after increment = %d, want 3", got)
 	}
 
