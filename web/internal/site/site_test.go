@@ -137,6 +137,14 @@ type fakeStore struct {
 	members   []store.GroupMember
 	metrics   []store.PlayerMetrics
 	chronicle []store.ChronicleRecord
+	realm     *store.RealmSchedule
+}
+
+func (f *fakeStore) GetRealmSchedule(context.Context, string) (store.RealmSchedule, bool, error) {
+	if f.realm == nil {
+		return store.RealmSchedule{}, false, nil
+	}
+	return *f.realm, true, nil
 }
 
 // ListChronicle pages through f.chronicle, which is newest first like the real thing.

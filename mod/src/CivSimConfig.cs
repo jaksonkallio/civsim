@@ -1,3 +1,5 @@
+using CivSim.Sessions;
+
 namespace CivSim;
 
 /// <summary>
@@ -52,12 +54,17 @@ public class CivSimConfig
     /// <summary>Event types to suppress, e.g. ["chat_message", "player_snapshot"].</summary>
     public List<string> DisabledEvents = new();
 
+    /// <summary>The playthrough: its name, bounds, and when sessions run. See <see cref="RealmConfig"/>.</summary>
+    public RealmConfig Realm = new();
+
     public void Sanitize()
     {
         Endpoint = Endpoint?.Trim() ?? "";
         ApiKey ??= "";
         ServerId ??= "";
         DisabledEvents ??= new();
+        Realm ??= new();
+        Realm.Sanitize();
         FlushIntervalSeconds = Math.Max(1, FlushIntervalSeconds);
         MaxBatchSize = Math.Clamp(MaxBatchSize, 1, 10000);
         MaxQueueSize = Math.Max(MaxBatchSize, MaxQueueSize);

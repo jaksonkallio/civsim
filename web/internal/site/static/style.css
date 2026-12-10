@@ -405,7 +405,7 @@ h2 .shield { font-size: 1em; }
 
 /* --- Realm navigation -------------------------------------------------------------------- */
 
-.world-nav { display: flex; gap: 1.25rem; margin: 0 0 1rem; border-bottom: 1px solid var(--rule); }
+.world-nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 1rem; border-bottom: 1px solid var(--rule); }
 .world-nav a {
   padding: 0.35rem 0;
   margin-bottom: -1px;
@@ -592,3 +592,43 @@ a.accolade { cursor: pointer; }
 .chronicle-entry .note { display: block; font-family: inherit; }
 .chronicle-entry time { padding-top: 0.45rem; white-space: nowrap; }
 .chronicle-nav { margin: 0 0 1.25rem; font-family: "Cinzel", "Iowan Old Style", Georgia, serif; font-size: 0.9rem; }
+
+/* --- Sessions ---------------------------------------------------------------------------- */
+
+/* Where the realm stands in its schedule, at the end of the world's tabs. */
+.world-nav a.realm-pill {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  font: 600 0.8rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+  border-bottom-color: transparent;
+}
+.realm-pill .dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--rule-strong); flex: none; }
+.realm-pill.open { color: var(--online); }
+.realm-pill.open .dot { background: var(--online); box-shadow: 0 0 0 3px color-mix(in srgb, var(--online) 25%, transparent); }
+.realm-pill.not-started .dot { background: var(--gold); }
+.realm-pill-detail { font-weight: 400; color: var(--ink-soft); }
+@media (max-width: 600px) {
+  .realm-pill-detail { display: none; }
+}
+
+.realm-now { display: flex; align-items: center; gap: 1rem; }
+.realm-now h2 { font-size: 1.5rem; margin: 0; }
+.realm-now p { margin: 0.1rem 0 0; }
+.realm-now-icon {
+  display: grid; place-items: center; flex: none;
+  width: 3rem; height: 3rem; border-radius: 50%;
+  border: 1px solid var(--rule-strong); color: var(--ink-soft); font-size: 1.6rem;
+}
+.realm-now.open .realm-now-icon { color: var(--gold); border-color: var(--gold); }
+.realm-now.open h2 { color: var(--online); }
+
+.sessions { list-style: none; margin: 0; padding: 0; }
+.sessions li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem;
+  padding: 0.35rem 0; border-bottom: 1px dotted var(--rule);
+}
+.sessions li:last-child { border-bottom: 0; }
+.sessions .session-day { font-weight: 600; min-width: 6.5rem; }
+.sessions li.now .session-day { color: var(--online); }

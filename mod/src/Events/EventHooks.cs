@@ -1,4 +1,5 @@
 using CivSim.Factions;
+using CivSim.Sessions;
 using CivSim.Transport;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
@@ -20,17 +21,19 @@ public sealed class EventHooks
     private readonly EventSink _sink;
     private readonly HashSet<string> _disabled;
     private readonly FactionStyleStore _styles;
+    private readonly SessionGate _gate;
 
     /// <summary>Player UID -> when their current session started (real time).</summary>
     private readonly Dictionary<string, DateTime> _sessionStart = new();
 
-    public EventHooks(ICoreServerAPI api, CivSimConfig config, EventSink sink, FactionStyleStore styles)
+    public EventHooks(ICoreServerAPI api, CivSimConfig config, EventSink sink, FactionStyleStore styles, SessionGate gate)
     {
         _api = api;
         _config = config;
         _sink = sink;
         _disabled = new HashSet<string>(config.DisabledEvents, StringComparer.OrdinalIgnoreCase);
         _styles = styles;
+        _gate = gate;
     }
 
     public void Register()
@@ -82,6 +85,9 @@ public sealed class EventHooks
 
     private void OnPlayerJoin(IServerPlayer player)
     {
+        // Turned away by the session gate: they were never really here.
+        if (!_gate.Admits(player)) return;
+
         _sessionStart[player.PlayerUID] = DateTime.UtcNow;
         Emit(EventTypes.PlayerJoin, player, data: new()
         {
@@ -91,7 +97,9 @@ public sealed class EventHooks
         });
     }
 
-    private void OnPlayerLeave(IServerPlayer player) => OnPlayerLeave(player, reason: "disconnect");
+    // "session_end" when the session gate sent them away as a session ended.
+    private void OnPlayerLeave(IServerPlayer player) =>
+        OnPlayerLeave(player, reason: _gate.TakeSentAwayReason(player.PlayerUID) ?? "disconnect");
 
     private void OnPlayerLeave(IServerPlayer player, string reason)
     {
@@ -169,6 +177,8 @@ public sealed class EventHooks
         foreach (var player in _api.World.AllOnlinePlayers)
         {
             if (player is not IServerPlayer sp || sp.Entity == null) continue;
+            // A player being turned away can linger for a moment; don't count them as here.
+            if (!_gate.Admits(sp)) continue;
 
             var health = sp.Entity.WatchedAttributes.GetTreeAttribute("health");
             var hunger = sp.Entity.WatchedAttributes.GetTreeAttribute("hunger");
@@ -298,4 +308,5 @@ public static class EventTypes
     public const string BlockBroken = "block_broken";
     public const string ChatMessage = "chat_message";
     public const string PlayerSnapshot = "player_snapshot";
+    public const string RealmSchedule = "realm_schedule";
 }

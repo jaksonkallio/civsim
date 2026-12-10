@@ -96,6 +96,11 @@ jobs:
           curl -fsSL "https://cdn.vintagestory.at/gamefiles/stable/vs_server_linux-x64_${VS_VERSION}.tar.gz" \
             | tar -xz -C "$VINTAGE_STORY" VintagestoryAPI.dll
 
+      # The schedule logic is game-free and tested on its own, without the API.
+      - name: Test
+        working-directory: mod
+        run: dotnet test tests
+
       - name: Build
         working-directory: mod
         run: dotnet build -c Release

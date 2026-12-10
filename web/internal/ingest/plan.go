@@ -5,6 +5,7 @@ package ingest
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jaksonkallio/civsim/web/internal/factions"
@@ -110,6 +111,33 @@ type WorldInfo struct {
 	SpawnX, SpawnZ *float64
 }
 
+// RealmReport is the realm's schedule as last reported in a batch. It replaces what is stored, provided it is newer.
+type RealmReport struct {
+	// ReportedAt is truncated to the microsecond, Postgres' precision, so the store can compare it with what it saved.
+	ReportedAt time.Time
+	Name       string
+	Enforced   bool
+	TimeZone   string
+	StartsAt   *time.Time
+	EndsAt     *time.Time
+	Schedules  []RealmScheduleEntry
+	// Sessions are the coming sessions with a known start, earliest first.
+	Sessions []RealmSession
+}
+
+type RealmScheduleEntry struct {
+	DaysOfWeek      []string
+	DaysOfMonth     []int
+	At              string
+	DurationMinutes int
+	Description     string
+}
+
+type RealmSession struct {
+	StartsAt time.Time
+	EndsAt   *time.Time // nil: open-ended
+}
+
 // GroupMembership is one group a player belongs to. Groups are Vintage Story's player groups,
 // shown on the site as factions.
 type GroupMembership struct {
@@ -163,6 +191,9 @@ type Plan struct {
 	// snapshots that carry a groups field contribute.
 	Groups map[string]GroupState
 
+	// Realm is the latest realm_schedule in the batch, if any.
+	Realm *RealmReport
+
 	// Skipped counts events that were not stored: unknown types (likely a newer mod) or events
 	// missing data they need. Keyed by "type: reason".
 	Skipped map[string]int
@@ -209,6 +240,13 @@ func (p *Plan) add(e *Event) error {
 		return nil
 	case TypeServerStop:
 		p.Lifecycle = append(p.Lifecycle, Lifecycle{Base: base, Kind: "stop"})
+		return nil
+	case TypeRealmSchedule:
+		var d RealmScheduleData
+		if err := e.DecodeData(&d); err != nil {
+			return err
+		}
+		p.setRealm(base.OccurredAt, d)
 		return nil
 	}
 
@@ -424,4 +462,44 @@ func (p *Plan) Stored(total int) int {
 		skipped += n
 	}
 	return total - skipped
+}
+
+// setRealm keeps the newest realm_schedule in the batch.
+func (p *Plan) setRealm(at time.Time, d RealmScheduleData) {
+	at = at.Truncate(time.Microsecond)
+	if p.Realm != nil && !at.After(p.Realm.ReportedAt) {
+		return
+	}
+	r := &RealmReport{
+		ReportedAt: at, Name: strings.TrimSpace(d.Realm), Enforced: d.Enforced, TimeZone: d.TimeZone,
+		StartsAt: utcPtr(d.StartsAt), EndsAt: utcPtr(d.EndsAt),
+		Schedules: []RealmScheduleEntry{}, Sessions: []RealmSession{},
+	}
+	for _, s := range d.Schedules {
+		r.Schedules = append(r.Schedules, RealmScheduleEntry{DaysOfWeek: s.DaysOfWeek, DaysOfMonth: s.DaysOfMonth, At: s.At, DurationMinutes: s.DurationMinutes, Description: s.Description})
+	}
+	seen := map[time.Time]bool{}
+	for _, s := range d.Sessions {
+		// A session with no start is the open-ended stretch of a realm with no Start bound: the
+		// realm's bounds already say it.
+		if s.StartsAt == nil || (s.EndsAt != nil && !s.EndsAt.After(*s.StartsAt)) {
+			continue
+		}
+		start := s.StartsAt.UTC().Truncate(time.Microsecond)
+		if seen[start] {
+			continue
+		}
+		seen[start] = true
+		r.Sessions = append(r.Sessions, RealmSession{StartsAt: start, EndsAt: utcPtr(s.EndsAt)})
+	}
+	sort.Slice(r.Sessions, func(i, j int) bool { return r.Sessions[i].StartsAt.Before(r.Sessions[j].StartsAt) })
+	p.Realm = r
+}
+
+func utcPtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC().Truncate(time.Microsecond)
+	return &u
 }

@@ -550,3 +550,76 @@ func TestAccoladeMetricsNewer(t *testing.T) {
 		t.Errorf("current memberships = %d, want 1 (history is separate)", got)
 	}
 }
+
+func TestRealmSchedule(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	const world = "world-realm"
+	n := 0
+	report := func(at, name, sessions string) {
+		t.Helper()
+		n++
+		data := `{"realm":` + name + `,"enforced":true,"time_zone":"America/Chicago",` +
+			`"starts_at":"2026-12-01T06:00:00Z","ends_at":"2027-01-01T06:00:00Z",` +
+			`"schedules":[{"days_of_week":["MON","TUE"],"days_of_month":[],"at":"19:00","duration_minutes":240,"description":"Mondays and Tuesdays at 7:00 PM"}],` +
+			`"sessions":[` + sessions + `]}`
+		if code, resp := post(t, st, batch(world, event(fmt.Sprintf("r%d", n), "realm_schedule", at, "", data))); code != http.StatusOK {
+			t.Fatalf("post: %d %s", code, resp)
+		}
+	}
+	session := func(start, end string) string { return `{"starts_at":"` + start + `","ends_at":"` + end + `"}` }
+	sessions := func() string {
+		t.Helper()
+		rs, ok, err := st.GetRealmSchedule(ctx, world)
+		if err != nil || !ok {
+			t.Fatalf("GetRealmSchedule: ok=%v err=%v", ok, err)
+		}
+		var out []string
+		for _, s := range rs.Sessions {
+			out = append(out, s.StartsAt.UTC().Format("02T15")+"-"+s.EndsAt.UTC().Format("02T15"))
+		}
+		return strings.Join(out, " ")
+	}
+
+	if _, ok, err := st.GetRealmSchedule(ctx, "no-such-world"); ok || err != nil {
+		t.Fatalf("unknown world: ok=%v err=%v", ok, err)
+	}
+
+	report("2026-12-07T12:00:00.1234567Z", `"December 2026"`,
+		session("2026-12-08T01:00:00Z", "2026-12-08T05:00:00Z")+","+
+			session("2026-12-10T01:00:00Z", "2026-12-10T05:00:00Z")+","+
+			session("2026-12-12T21:00:00Z", "2026-12-13T05:00:00Z"))
+	if got := sessions(); got != "08T01-08T05 10T01-10T05 12T21-13T05" {
+		t.Errorf("first report: %s", got)
+	}
+	w, err := st.GetWorld(ctx, world)
+	if err != nil || w.DisplayName() != "December 2026" {
+		t.Errorf("label = %q, %v", w.DisplayName(), err)
+	}
+
+	// Mid-session the schedule changes: the running session now ends sooner, and Saturday's is
+	// gone. The past session stays.
+	report("2026-12-10T03:00:00.7654321Z", `null`,
+		session("2026-12-10T01:00:00Z", "2026-12-10T04:00:00Z")+","+
+			session("2026-12-15T01:00:00Z", "2026-12-15T05:00:00Z"))
+	if got := sessions(); got != "08T01-08T05 10T01-10T04 15T01-15T05" {
+		t.Errorf("after change: %s", got)
+	}
+	if w, _ := st.GetWorld(ctx, world); w.DisplayName() != "December 2026" {
+		t.Errorf("a report with no name cleared the label: %q", w.DisplayName())
+	}
+
+	// A late, older report changes nothing.
+	report("2026-12-09T00:00:00Z", `"Stale"`, session("2026-12-20T01:00:00Z", "2026-12-20T05:00:00Z"))
+	if got := sessions(); got != "08T01-08T05 10T01-10T04 15T01-15T05" {
+		t.Errorf("after stale report: %s", got)
+	}
+	rs, _, _ := st.GetRealmSchedule(ctx, world)
+	if !rs.ReportedAt.Equal(time.Date(2026, 12, 10, 3, 0, 0, 765432000, time.UTC)) || rs.TimeZone != "America/Chicago" ||
+		len(rs.Schedules) != 1 || rs.Schedules[0].Duration != 4*time.Hour || rs.StartsAt == nil || rs.EndsAt == nil {
+		t.Errorf("schedule = %+v", rs)
+	}
+	if w, _ := st.GetWorld(ctx, world); w.DisplayName() != "December 2026" {
+		t.Errorf("stale report renamed the realm: %q", w.DisplayName())
+	}
+}

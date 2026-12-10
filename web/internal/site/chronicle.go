@@ -78,7 +78,7 @@ func (s *Site) chroniclePage(c *echo.Context) error {
 	}
 	d := chronicleData{
 		layout: layout{
-			Title: "Chronicle of " + world.DisplayName(), World: &world, Worlds: worlds, Section: "chronicle",
+			Title: "Chronicle of " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID), Section: "chronicle",
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Chronicle", ""}},
 		},
 		Live: l,

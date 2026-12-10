@@ -109,7 +109,7 @@ func (s *Site) accoladesPage(c *echo.Context) error {
 	}
 	return s.render(c, http.StatusOK, "accolades.html", "layout", accoladesData{
 		layout: layout{
-			Title: "Accolades of " + world.DisplayName(), World: &world, Worlds: worlds, Section: "accolades",
+			Title: "Accolades of " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID), Section: "accolades",
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Accolades", ""}},
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "accolades"),

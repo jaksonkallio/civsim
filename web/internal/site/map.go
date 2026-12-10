@@ -70,7 +70,7 @@ func (s *Site) mapPage(c *echo.Context) error {
 	}
 	return s.render(c, http.StatusOK, "map.html", "layout", mapData{
 		layout: layout{
-			Title: "Map of " + world.DisplayName(), World: &world, Worlds: worlds, Section: "map",
+			Title: "Map of " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID), Section: "map",
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Map", ""}},
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "map"),

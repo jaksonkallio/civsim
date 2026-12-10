@@ -29,6 +29,7 @@ const (
 	TypeBlockBroken     = "block_broken"
 	TypeChatMessage     = "chat_message"
 	TypePlayerSnapshot  = "player_snapshot"
+	TypeRealmSchedule   = "realm_schedule"
 )
 
 type Batch struct {
@@ -168,4 +169,31 @@ type SnapshotGroup struct {
 	SecondaryColor string `json:"secondary_color"`
 	Crest          string `json:"crest"`
 	Motto          string `json:"motto"`
+}
+
+// RealmScheduleData is the realm's schedule as the mod's config sets it, sent at startup and
+// hourly. The mod enforces it; the backend only shows it.
+type RealmScheduleData struct {
+	Realm     string              `json:"realm"`
+	Enforced  bool                `json:"enforced"` // false: no schedule, or an invalid one; the realm is open
+	TimeZone  string              `json:"time_zone"`
+	StartsAt  *time.Time          `json:"starts_at"`
+	EndsAt    *time.Time          `json:"ends_at"`
+	Schedules []ScheduleEntryData `json:"schedules"`
+	Sessions  []SessionData       `json:"sessions"`
+}
+
+type ScheduleEntryData struct {
+	DaysOfWeek      []string `json:"days_of_week"` // "MON".."SUN"
+	DaysOfMonth     []int    `json:"days_of_month"`
+	At              string   `json:"at"` // 24-hour local time, "19:00"
+	DurationMinutes int      `json:"duration_minutes"`
+	Description     string   `json:"description"`
+}
+
+// SessionData is one coming (or running) session, merged and cut to the realm's bounds.
+// A nil end is open-ended: a realm bounded only at its start.
+type SessionData struct {
+	StartsAt *time.Time `json:"starts_at"`
+	EndsAt   *time.Time `json:"ends_at"`
 }

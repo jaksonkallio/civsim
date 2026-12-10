@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // realm schedules name their time zone; don't depend on the host having its database
 
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"

@@ -20,6 +20,9 @@ func Map(worldID string) string { return world(worldID) + "/map" }
 
 func Chronicle(worldID string) string { return world(worldID) + "/chronicle" }
 
+// Sessions is when the realm is open: its schedule, as the game server reports it.
+func Sessions(worldID string) string { return world(worldID) + "/sessions" }
+
 // FactionAnchor is a faction's element id on the players page.
 func FactionAnchor(groupUID int) string { return "faction-" + strconv.Itoa(groupUID) }
 

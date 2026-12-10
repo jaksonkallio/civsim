@@ -1,5 +1,6 @@
 using CivSim.Events;
 using CivSim.Factions;
+using CivSim.Sessions;
 using CivSim.Transport;
 using Vintagestory.API.Common;
 using Vintagestory.API.Server;
@@ -20,13 +21,17 @@ public class CivSimModSystem : ModSystem
 
         _sink = new EventSink(config, Mod.Logger, Mod.Info.Version);
         var styles = new FactionStyleStore(api);
+        // The gate registers first: its PlayerJoin handler must turn a player away before EventHooks records them.
+        var gate = new SessionGate(api, config, _sink, Mod.Logger);
+        var hooks = new EventHooks(api, config, _sink, styles, gate);
         api.Event.SaveGameLoaded += () =>
         {
             _sink.WorldId = api.WorldManager.SaveGame.SavegameIdentifier;
             styles.Load();
         };
 
-        new EventHooks(api, config, _sink, styles).Register();
+        gate.Register();
+        hooks.Register();
         new FactionCommands(api, Heraldry.Load(), styles).Register();
         RegisterCommands(api);
 

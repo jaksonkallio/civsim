@@ -27,6 +27,10 @@
       <a href="{{accoladesURL .World.WorldID}}"{{if eq .Section "accolades"}} aria-current="page"{{end}}>Accolades</a>
       <a href="{{mapURL .World.WorldID}}"{{if eq .Section "map"}} aria-current="page"{{end}}>Map</a>
       <a href="{{chronicleURL .World.WorldID}}"{{if eq .Section "chronicle"}} aria-current="page"{{end}}>Chronicle</a>
+      {{if or .Realm (eq .Section "sessions")}}
+      <a href="{{sessionsURL .World.WorldID}}"{{if eq .Section "sessions"}} aria-current="page"{{end}}>Sessions</a>
+      {{with .Realm}}<a class="realm-pill {{.Phase}}" href="{{sessionsURL $.World.WorldID}}" title="{{.Headline}}{{with .Detail}}, {{.}}{{end}}"><span class="dot" aria-hidden="true"></span>{{.Headline}}{{with .Detail}}<span class="realm-pill-detail"> · {{.}}</span>{{end}}</a>{{end}}
+      {{end}}
     </nav>
     {{end}}
     {{template "content" .}}
