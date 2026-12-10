@@ -128,7 +128,7 @@ func TestDiscordMessage(t *testing.T) {
 	st := &fakeStore{world: testWorld, records: []store.ChronicleRecord{
 		{Key: "death:e1", Kind: chronicle.KindSlain, At: now.Add(-time.Minute), PlayerUID: "u2", PlayerName: "Nyx_Thorn", OtherPlayerUID: "u1", OtherName: "Alice (the bold)"},
 		{Key: "joined:7:u2", Kind: chronicle.KindFactionJoined, At: now.Add(-time.Minute), PlayerName: "Nyx_Thorn",
-			GroupUID: &group, GroupName: "**Wayseekers**", PrimaryColor: "gules", SecondaryColor: "or"},
+			GroupUID: &group, GroupName: "**Way[seekers](https://evil.example)**", PrimaryColor: "gules", SecondaryColor: "or"},
 		{Key: "accolade:builder:1", Kind: chronicle.KindAccoladeClaimed, At: now.Add(-3 * time.Minute), PlayerName: "Alice", Subject: "builder", Value: ptr(1234.0)},
 		{Key: "death:old", Kind: chronicle.KindDied, At: now.Add(-10 * time.Minute), PlayerName: "Bob", Detail: chronicle.DeathFall},
 	}}
@@ -156,8 +156,8 @@ func TestDiscordMessage(t *testing.T) {
 	slain := msg.Embeds[0].Description
 	for _, want := range []string{
 		"⚔️ ",
-		`[Nyx\_Thorn](https://civsim.example/worlds/w1/players/Nyx_Thorn)`,
-		`[Alice \(the bold\)](https://civsim.example/worlds/w1/players/Alice%20%28the%20bold%29)`,
+		`[Nyx_Thorn](https://civsim.example/worlds/w1/players/Nyx_Thorn)`, // Discord shows escapes in a label literally
+		`[Alice (the bold)](https://civsim.example/worlds/w1/players/Alice%20%28the%20bold%29)`,
 	} {
 		if !strings.Contains(slain, want) {
 			t.Errorf("slain embed %q lacks %q", slain, want)
@@ -166,7 +166,8 @@ func TestDiscordMessage(t *testing.T) {
 	if msg.Embeds[0].Color != colorDire || msg.Embeds[0].Timestamp != "2026-12-10T15:29:00Z" {
 		t.Errorf("slain embed colour %x, timestamp %s", msg.Embeds[0].Color, msg.Embeds[0].Timestamp)
 	}
-	if d := msg.Embeds[1].Description; !strings.Contains(d, `[\*\*Wayseekers\*\*](https://civsim.example/worlds/w1/players#faction-7)`) {
+	// A faction name can't close the label early or add a link of its own.
+	if d := msg.Embeds[1].Description; !strings.Contains(d, "[**Way(seekers)(https://evil.example)**](https://civsim.example/worlds/w1/players#faction-7)") || strings.Contains(d, "](https://evil") {
 		t.Errorf("faction embed: %q", d)
 	}
 	if msg.Embeds[1].Color == colorPlain || msg.Embeds[1].Color == 0 {
@@ -179,13 +180,14 @@ func TestDiscordMessage(t *testing.T) {
 
 func TestDiscordWithoutPublicURL(t *testing.T) {
 	st := &fakeStore{world: testWorld, records: []store.ChronicleRecord{
-		{Key: "arrived:u1", Kind: chronicle.KindArrived, At: now, PlayerName: "Alice"},
+		{Key: "arrived:u1", Kind: chronicle.KindArrived, At: now, PlayerName: "Nyx_Thorn"},
 	}}
 	ep := newEndpoint(t)
 	s := startSender(t, st, "", Hook{URL: ep.srv.URL, Format: FormatDiscord})
 	s.ChronicleAdded("w1", []string{"arrived:u1"})
 	got := ep.wait(1)
-	if !strings.Contains(string(got[0].body), `**Alice**`) || strings.Contains(string(got[0].body), "](") {
+	// Escapes work in plain (and bold) text, unlike in link labels. (Doubled: the body is JSON.)
+	if !strings.Contains(string(got[0].body), `**Nyx\\_Thorn**`) || strings.Contains(string(got[0].body), "](") {
 		t.Errorf("without a public URL names are bold, not links: %s", got[0].body)
 	}
 }

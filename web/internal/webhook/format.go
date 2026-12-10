@@ -80,17 +80,26 @@ func discordBody(h Hook, world store.World, base string, entries []told) ([]byte
 // markdownPart renders a piece of a sentence for Discord. Names are players' own words, so
 // Markdown in them is escaped; a linked part is a Markdown link when the public URL is known,
 // otherwise bold.
+//
+// Discord doesn't honour backslash escapes inside a link's label (it shows them, as in
+// "Nyx\_Thorn"), so a label isn't escaped: only its square brackets are swapped for parentheses,
+// so a name can't end the label early or smuggle in a link of its own. Markdown left in a label
+// can at most style it, since mentions are disabled; and Discord doesn't italicize an underscore
+// inside a word, as in most player names.
 func markdownPart(p chronicle.Part, base string) string {
-	text := escapeMarkdown(p.Text)
 	switch {
 	case p.Path == "":
-		return text
+		return escapeMarkdown(p.Text)
 	case base == "":
-		return "**" + text + "**"
+		return "**" + escapeMarkdown(p.Text) + "**"
 	default:
-		return "[" + text + "](" + linkURL(base, p.Path) + ")"
+		return "[" + linkLabel(p.Text) + "](" + linkURL(base, p.Path) + ")"
 	}
 }
+
+var labelBrackets = strings.NewReplacer("[", "(", "]", ")")
+
+func linkLabel(s string) string { return labelBrackets.Replace(s) }
 
 var markdownEscaper = strings.NewReplacer(
 	`\`, `\\`, `*`, `\*`, `_`, `\_`, `~`, `\~`, "`", "\\`", `|`, `\|`, `[`, `\[`, `]`, `\]`, `(`, `\(`, `)`, `\)`,
