@@ -548,3 +548,47 @@ a.accolade { cursor: pointer; }
 /* Trails: dotted (round dots from a near-zero dash), in the player's colour. */
 .map-trails line { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 7; fill: none; }
 .map-trails line:not([stroke]) { stroke: var(--accent); }
+
+/* --- Chronicle ------------------------------------------------------------------------------ */
+
+.chronicle { max-width: 46rem; }
+.chronicle-day { margin: 0 0 1.75rem; }
+.chronicle-day h2 {
+  display: flex; align-items: center; gap: 0.75rem;
+  font: 700 0.8rem/1 "Cinzel", "Iowan Old Style", Georgia, serif;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft);
+  margin: 0 0 0.5rem;
+}
+.chronicle-day h2::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+.chronicle-day ol { list-style: none; margin: 0; padding: 0; position: relative; }
+/* The thread that runs through a day's medallions. */
+.chronicle-day ol::before {
+  content: ""; position: absolute; left: 1.05rem; top: 0.6rem; bottom: 0.6rem;
+  border-left: 1px dashed var(--rule-strong);
+}
+.chronicle-entry {
+  position: relative;
+  display: grid; grid-template-columns: 2.1rem 1fr auto; gap: 0.75rem; align-items: start;
+  padding: 0.4rem 0;
+}
+.chronicle-icon {
+  display: grid; place-items: center;
+  width: 2.1rem; height: 2.1rem; border-radius: 50%;
+  background: var(--surface); border: 1px solid var(--rule-strong);
+  color: var(--ink-soft); font-size: 1.15rem;
+  position: relative; /* above the thread */
+}
+.chronicle-entry.dire .chronicle-icon { color: var(--accent); }
+.chronicle-entry.glory .chronicle-icon { color: var(--gold); border-color: var(--gold); }
+.chronicle-entry[style] .chronicle-icon {
+  color: var(--faction-charge); background: var(--faction-field); border-color: var(--faction-field);
+}
+.chronicle-entry p {
+  margin: 0; padding-top: 0.3rem;
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; font-size: 1.05rem; line-height: 1.45;
+}
+.chronicle-entry p a { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.chronicle-entry .shield { font-size: 0.72em; margin-right: 0.3em; vertical-align: -0.2em; }
+.chronicle-entry .note { display: block; font-family: inherit; }
+.chronicle-entry time { padding-top: 0.45rem; white-space: nowrap; }
+.chronicle-nav { margin: 0 0 1.25rem; font-family: "Cinzel", "Iowan Old Style", Georgia, serif; font-size: 0.9rem; }

@@ -11,6 +11,8 @@ import (
 
 	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/factions"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/humanize"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/paths"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
 
@@ -83,6 +85,7 @@ func newPlayerView(worldID string, p store.PlayerSummary, now time.Time) playerV
 
 // factionView is one box on the players page: a Vintage Story player group and its members.
 type factionView struct {
+	Anchor   string // the faction's element id on the players page, for links to it
 	Name     string
 	Heraldry heraldryView
 	Members  []memberView
@@ -135,7 +138,7 @@ func buildFactions(players []playerView, members []store.GroupMember) ([]faction
 		if !ok {
 			i = len(factions)
 			index[m.GroupUID] = i
-			factions = append(factions, factionView{Name: m.GroupName, Heraldry: resolveHeraldry(m)})
+			factions = append(factions, factionView{Anchor: paths.FactionAnchor(m.GroupUID), Name: m.GroupName, Heraldry: resolveHeraldry(m)})
 		}
 		factions[i].Members = append(factions[i].Members, memberView{playerView: p, Level: m.Level})
 		inGroup[m.PlayerUID] = true
@@ -194,11 +197,9 @@ func countOnline(ms []memberView) int {
 	return n
 }
 
-func worldURL(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/players" }
+func worldURL(worldID string) string { return paths.Players(worldID) }
 
-func playerURL(worldID, name string) string {
-	return worldURL(worldID) + "/" + url.PathEscape(name)
-}
+func playerURL(worldID, name string) string { return paths.Player(worldID, name) }
 
 // streamURL builds the SSE endpoint for a page. It ends up inside a single-quoted string in a
 // Datastar expression, so a quote must not survive escaping (PathEscape leaves ' alone).
@@ -213,9 +214,7 @@ func streamURL(parts ...string) string {
 // formatHours renders a play time in whole hours, truncated rather than rounded so a time is
 // never overstated: 59 minutes is "0h", 1,439 is "23h", 3,120 is "52h". Lists use it so play
 // times compare at a glance in one unit; formatMinutes is for a single player's detail.
-func formatHours(minutes int) string {
-	return formatCount(int64(minutes/60)) + "h"
-}
+func formatHours(minutes int) string { return humanize.Hours(minutes) }
 
 // formatMinutes renders a play time: "45m", "3h 12m", "2d 4h".
 func formatMinutes(m int) string {
@@ -246,22 +245,7 @@ func formatAgo(t, now time.Time) string {
 
 // formatCount adds thousands separators: 12345 -> "12,345".
 func formatCount(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	neg := strings.HasPrefix(s, "-")
-	if neg {
-		s = s[1:]
-	}
-	var b strings.Builder
-	for i, r := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	if neg {
-		return "-" + b.String()
-	}
-	return b.String()
+	return humanize.Count(n)
 }
 
 // prettyCode turns an asset code into words: "game:fox-red-adult-female" -> "Fox red adult female".

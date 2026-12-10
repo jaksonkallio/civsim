@@ -16,10 +16,12 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
+	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/site"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/webhook"
 )
 
 // maxBatchBytes caps a request body. The mod's largest batch (10k events) is a few MB.
@@ -31,6 +33,10 @@ type config struct {
 	// APIKey, when set, must arrive as "Authorization: Bearer <key>" (the mod's ApiKey setting).
 	APIKey string
 	Debug  bool
+	// PublicURL is where the site is reachable, for links in webhook messages; may be empty.
+	PublicURL string
+	// Webhooks mirror new Chronicle entries (see internal/webhook); empty without a file.
+	Webhooks webhook.Config
 }
 
 func loadConfig() (config, error) {
@@ -45,6 +51,15 @@ func loadConfig() (config, error) {
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = ":8080"
+	}
+	var err error
+	if cfg.PublicURL, err = webhook.PublicURL(os.Getenv("CIVSIM_PUBLIC_URL")); err != nil {
+		return cfg, err
+	}
+	if path := os.Getenv("CIVSIM_WEBHOOKS_FILE"); path != "" {
+		if cfg.Webhooks, err = webhook.LoadConfig(path); err != nil {
+			return cfg, err
+		}
 	}
 	return cfg, nil
 }
@@ -107,7 +122,18 @@ func run() error {
 	hub := live.NewHub()
 	// Five minutes of positions per player, in memory, for the trails on the realm map.
 	trails := live.NewTrails(5 * time.Minute)
-	h := ingest.NewHandler(st, hub, trails, log)
+	// The Chronicle is projected from stored stats on its own goroutine, prompted by ingest.
+	// New entries are mirrored to any configured webhooks (a nil Mirror when there are none).
+	var mirror chronicle.Mirror
+	if len(cfg.Webhooks.Webhooks) > 0 {
+		sender := webhook.NewSender(st, cfg.Webhooks, cfg.PublicURL, log)
+		go sender.Run(ctx)
+		mirror = sender
+		log.Info("mirroring the chronicle to webhooks", "webhooks", len(cfg.Webhooks.Webhooks))
+	}
+	projector := chronicle.NewProjector(st, hub, mirror, log)
+	go projector.Run(ctx)
+	h := ingest.NewHandler(st, notifiers{hub, projector}, trails, log)
 	api.POST("/events", h.PostEvents, middleware.BodyLimit(maxBatchBytes))
 
 	// Times display in the server's local zone (override with TZ, e.g. TZ=America/Chicago).
@@ -124,4 +150,13 @@ func run() error {
 	}
 	log.Info("shut down")
 	return nil
+}
+
+// notifiers tells several listeners which players' stats changed.
+type notifiers []ingest.Notifier
+
+func (ns notifiers) PlayersChanged(worldID string, playerUIDs []string) {
+	for _, n := range ns {
+		n.PlayersChanged(worldID, playerUIDs)
+	}
 }

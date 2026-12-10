@@ -4,8 +4,11 @@
 package accolades
 
 import (
+	"fmt"
 	"sort"
 	"time"
+
+	"github.com/jaksonkallio/civilization-simulator/web/internal/humanize"
 
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
@@ -177,4 +180,53 @@ func Held(standings []Standing, playerUID string) []Definition {
 		}
 	}
 	return held
+}
+
+// ByKey looks up an accolade's definition by its key.
+func ByKey(key string) (Definition, bool) {
+	for _, d := range Definitions {
+		if d.Key == key {
+			return d, true
+		}
+	}
+	return Definition{}, false
+}
+
+// FormatValue renders a value in the accolade's terms, e.g. "1,204 blocks" or "312 blocks north".
+// spawnZ is the world's spawn, which north and south are measured from; nil if unknown.
+func (d Definition) FormatValue(v float64, spawnZ *float64) string {
+	switch d.Format {
+	case Distance:
+		return humanize.Count(int64(v)) + " blocks"
+	case NorthSouth:
+		return FormatNorthSouth(v, spawnZ)
+	case Depth:
+		return fmt.Sprintf("Y %d", int64(v))
+	case Hours:
+		return humanize.Hours(int(v))
+	default:
+		unit := d.Unit
+		if v == 1 {
+			unit = d.UnitOne
+		}
+		return humanize.Count(int64(v)) + " " + unit
+	}
+}
+
+// FormatNorthSouth describes a Z coordinate the way a player would: how far north (-Z) or south
+// (+Z) of spawn it is, since the in-game HUD measures from spawn. Until the world's spawn is known
+// (it arrives with server_start) it falls back to the raw coordinate.
+func FormatNorthSouth(z float64, spawnZ *float64) string {
+	if spawnZ == nil {
+		return "Z " + humanize.Count(int64(z))
+	}
+	offset := int64(z - *spawnZ)
+	switch {
+	case offset < 0:
+		return humanize.Count(-offset) + " blocks north"
+	case offset > 0:
+		return humanize.Count(offset) + " blocks south"
+	default:
+		return "at spawn"
+	}
 }

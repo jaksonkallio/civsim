@@ -330,11 +330,17 @@ type MetricsQuery struct {
 
 // AccoladeMetrics computes every player's metrics for the world in one query.
 func (s *Store) AccoladeMetrics(ctx context.Context, worldID string, q MetricsQuery) ([]PlayerMetrics, error) {
+	return s.AccoladeMetricsAsOf(ctx, worldID, q, nil)
+}
+
+// AccoladeMetricsAsOf computes the metrics as they stood at a past moment, counting only what
+// happened before asOf (nil for now). The Chronicle replays standings with it.
+func (s *Store) AccoladeMetricsAsOf(ctx context.Context, worldID string, q MetricsQuery, asOf *time.Time) ([]PlayerMetrics, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH wp AS (
 			SELECT wp.player_uid, p.name, wp.first_seen_at
 			FROM world_players wp JOIN players p USING (player_uid)
-			WHERE wp.world_id = $1
+			WHERE wp.world_id = $1 AND ($6::timestamptz IS NULL OR wp.first_seen_at < $6)
 		),
 		counts AS (
 			SELECT player_uid,
@@ -345,26 +351,27 @@ func (s *Store) AccoladeMetrics(ctx context.Context, worldID string, q MetricsQu
 				sum(count) FILTER (WHERE action = 'block_broken' AND subject LIKE 'game:ore-%') AS ores,
 				sum(count) FILTER (WHERE action = 'creature_killed' AND subject LIKE ANY($2)) AS monsters,
 				sum(count) FILTER (WHERE action = 'creature_killed' AND NOT (subject LIKE ANY($2)) AND NOT (subject LIKE ANY($3))) AS animals
-			FROM player_action_counts WHERE world_id = $1
+			FROM player_action_counts WHERE world_id = $1 AND ($6::timestamptz IS NULL OR bucket < $6)
 			GROUP BY player_uid
 		),
 		deaths AS (
-			SELECT player_uid, count(*) AS deaths FROM player_deaths WHERE world_id = $1 GROUP BY 1
+			SELECT player_uid, count(*) AS deaths FROM player_deaths WHERE world_id = $1 AND ($6::timestamptz IS NULL OR occurred_at < $6) GROUP BY 1
 		),
 		factions AS (
-			SELECT player_uid, count(*) AS joined FROM player_group_history WHERE world_id = $1 GROUP BY 1
+			SELECT player_uid, count(*) AS joined FROM player_group_history WHERE world_id = $1 AND ($6::timestamptz IS NULL OR first_seen_at < $6) GROUP BY 1
 		),
 		pvp AS (
 			SELECT killer_player_uid AS player_uid, count(*) AS kills
 			FROM player_deaths
 			WHERE world_id = $1 AND killer_player_uid IS NOT NULL AND killer_player_uid <> player_uid
+				AND ($6::timestamptz IS NULL OR occurred_at < $6)
 			GROUP BY 1
 		),
 		snaps AS (
 			SELECT player_uid, count(*)::int AS minutes, min(y) AS deepest, max(y) AS highest,
 				-- Other dimensions have their own coordinates; north and south are overworld only.
 				min(z) FILTER (WHERE dimension = 0) AS northmost, max(z) FILTER (WHERE dimension = 0) AS southmost
-			FROM player_snapshots WHERE world_id = $1
+			FROM player_snapshots WHERE world_id = $1 AND ($6::timestamptz IS NULL OR bucket < $6)
 			GROUP BY 1
 		),
 		-- Distance between consecutive stored minutes. A step across an offline gap, a change of
@@ -375,7 +382,7 @@ func (s *Store) AccoladeMetrics(ctx context.Context, worldID string, q MetricsQu
 					AND bucket - lag(bucket) OVER w <= $5
 				THEN sqrt(power(x - lag(x) OVER w, 2) + power(z - lag(z) OVER w, 2)) END AS d
 			FROM player_snapshots
-			WHERE world_id = $1 AND x IS NOT NULL AND z IS NOT NULL
+			WHERE world_id = $1 AND x IS NOT NULL AND z IS NOT NULL AND ($6::timestamptz IS NULL OR bucket < $6)
 			WINDOW w AS (PARTITION BY player_uid ORDER BY bucket)
 		),
 		travel AS (
@@ -394,7 +401,7 @@ func (s *Store) AccoladeMetrics(ctx context.Context, worldID string, q MetricsQu
 		LEFT JOIN travel USING (player_uid)
 		LEFT JOIN deaths USING (player_uid)
 		LEFT JOIN factions USING (player_uid)`,
-		worldID, q.MonsterCodes, q.NonCreatureCodes, q.MaxStepBlocks, q.MaxStepGap)
+		worldID, q.MonsterCodes, q.NonCreatureCodes, q.MaxStepBlocks, q.MaxStepGap, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("accolade metrics: %w", err)
 	}

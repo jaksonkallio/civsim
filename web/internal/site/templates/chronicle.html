@@ -1,0 +1,33 @@
+{{define "content"}}
+<h1>Chronicle <small>of {{.World.DisplayName}}</small></h1>
+<p class="lede">The deeds and misfortunes of the realm, as the scribes recorded them.</p>
+
+{{if .LiveURL}}
+{{/* Opens the live stream; the server patches #chronicle-live as entries are written. */}}
+<div data-init="@get('{{.LiveURL}}', {retry: 'always', retryMaxCount: 1000})"></div>
+{{end}}
+{{template "chronicle-live" .Live}}
+{{end}}
+
+{{define "chronicle-live"}}
+<section id="chronicle-live" class="chronicle">
+  {{if .Older}}<p class="chronicle-nav"><a href="{{chronicleURL .World.WorldID}}">← Back to the latest</a></p>{{end}}
+  {{range .Days}}
+  <section class="chronicle-day">
+    <h2>{{.Label}}</h2>
+    <ol>
+      {{range .Entries}}
+      <li id="{{.ID}}" class="chronicle-entry{{with .Tone}} {{.}}{{end}}"{{with .Style}} style="{{.}}"{{end}}>
+        <span class="chronicle-icon">{{template "icon" .Icon}}</span>
+        <p>{{range .Parts}}{{if .URL}}<a href="{{.URL}}">{{with .Shield}}{{template "shield" .}}{{end}}{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}{{with .Note}}<span class="muted small note">{{.}}</span>{{end}}</p>
+        <time class="muted small num" title="{{.Stamp}}">{{.Time}}</time>
+      </li>
+      {{end}}
+    </ol>
+  </section>
+  {{else}}
+  <p class="muted">The scribes have nothing to record yet.</p>
+  {{end}}
+  {{with .OlderURL}}<p class="chronicle-nav"><a href="{{.}}">Earlier in the Chronicle →</a></p>{{end}}
+</section>
+{{end}}

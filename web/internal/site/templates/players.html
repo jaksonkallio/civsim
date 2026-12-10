@@ -17,7 +17,7 @@
   {{if .Factions}}
   <div class="factions">
     {{range .Factions}}
-    <section class="faction{{if .Heraldry.Field}} styled{{end}}"{{with .Heraldry.Style}} style="{{.}}"{{end}}>
+    <section id="{{.Anchor}}" class="faction{{if .Heraldry.Field}} styled{{end}}"{{with .Heraldry.Style}} style="{{.}}"{{end}}>
       <header class="faction-head">
         <h2>{{template "shield" .Heraldry}}{{.Name}}</h2>
         <span class="muted small">{{if .Online}}<span class="online-count">{{.Online}}</span> of {{end}}{{len .Members}}{{if .Online}} online{{else}} member{{if ne (len .Members) 1}}s{{end}}{{end}}</span>

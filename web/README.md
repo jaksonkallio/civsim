@@ -20,6 +20,8 @@ Nothing here needs cgo. `CGO_ENABLED=0` is only needed because this shell export
 | `LISTEN_ADDR` | `:8080` | |
 | `CIVSIM_API_KEY` | unset | When set, requests must send `Authorization: Bearer <key>`, which is the mod's `ApiKey` setting. Unset means no auth (a warning is logged). |
 | `DEBUG` | unset | Any value turns on debug logging (one line per batch). |
+| `CIVSIM_PUBLIC_URL` | unset | Where the site is reachable, e.g. `https://civsim.example.com`. Webhook messages link to it; unset, they carry no links. |
+| `CIVSIM_WEBHOOKS_FILE` | unset | A JSON file of webhooks to mirror new Chronicle entries to (see [Chronicle webhooks](#chronicle-webhooks)). |
 
 Point the mod at it by setting `"Endpoint": "http://<host>:8080/api/v1/events"` in the server's `ModConfig/civsim.json`.
 
@@ -42,6 +44,7 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 | One adventurer: stats, live vitals, vitals charts (1h/6h/24h), days-played heatmap, top blocks and creatures, deaths | `/worlds/:worldID/players/:username` |
 | Accolades, live: each title's current champion and runner-up | `/worlds/:worldID/accolades` |
 | Map, live: online overworld players as named dots in their faction's colour, on a view that fits them all at one scale (north up) and refits as they move | `/worlds/:worldID/map` |
+| Chronicle, live: the realm's history, newest first, a day at a time (60 entries a page, with older pages behind it) | `/worlds/:worldID/chronicle` |
 
 **Live updates.** Each page opens one stream (`/worlds/:worldID/live/players[/:username]`) with `data-init="@get(...)"`. When a batch is stored, the ingest handler tells an in-process hub (`internal/live`) which players changed. Each open stream then re-renders its live fragment from Postgres, and Datastar morphs it in by element id. A stream renders at most once a second, plus every 10s regardless, so a player who stops sending snapshots drops offline without any other activity.
 
@@ -54,6 +57,54 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 - **Travel** is the horizontal distance between consecutive stored minutes. Steps across an offline gap, into another dimension, or longer than 1,500 blocks (a teleport or respawn) are dropped.
 - **Monsters and animals** are told apart by creature code (see `accolades.Query`); straw dummies, armour stands and boats count as neither.
 - **Standings are cached for 5 seconds per world,** so every list and stream shares one set of aggregate queries rather than running them on each render.
+
+**The Chronicle** tells a world's history: its founding, arrivals, deaths (by creature, fall, drowning, fire, hunger, poison, or another player's hand), factions founded and joined, titles changing hands, and milestones (10, 25, 50, 100… hours played; 1,000, 10,000… blocks placed). Each entry gets a game-icons.net icon and a sentence picked from a few phrasings (by a hash of the entry, so it always reads the same).
+
+- **It is a projection.** `internal/chronicle` derives every entry from the stats already stored, under a deterministic key (`death:<event_id>`, `founded:<group_uid>`, `hours:<player_uid>:100`…), into `chronicle_entries`. Nothing is recorded only there: delete the table's rows and it rebuilds the same Chronicle from history. Changing how entries are derived only needs `chronicle.Version` bumped; on startup, every world whose Chronicle was built by another version is rebuilt.
+- **Titles are replayed.** Who held each accolade is decided by recomputing the standings as they were at fixed checkpoints (every 10 minutes on the clock, for intervals in which anyone was online), each replayed 2 minutes after it passes so late-arriving batches are counted. A title changing hands between checkpoints is chronicled at the checkpoint. Replaying a few weeks of history takes well under a minute. Two players trading a title back and forth are told once: after one takes it from the other, their further exchanges of it go unchronicled for 6 hours.
+- **It runs on its own goroutine,** prompted by ingest: new deaths, arrivals and memberships appear within a few seconds; titles within about 12 minutes. Open Chronicle pages update live.
+- **Not chronicled (yet):** leaving a faction, renaming one, and anything else the stats don't record over time.
+
+### Chronicle webhooks
+
+New Chronicle entries can be mirrored to webhooks: a Discord channel, or any endpoint that takes JSON. List them in the file named by `CIVSIM_WEBHOOKS_FILE` (it holds the webhook URLs, which are secrets, so keep it out of the repo):
+
+```json
+{"webhooks": [
+  {"name": "discord", "format": "discord", "url": "https://discord.com/api/webhooks/<id>/<token>",
+   "servers": ["main"], "kinds": ["slain", "accolade_claimed", "faction_founded"]},
+  {"name": "bot", "format": "json", "url": "https://example.com/civsim", "secret": "<random string>"}
+]}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Identifies the webhook in logs (its URL never is). Default `webhook N`. |
+| `url` | Where to POST. For Discord, the channel's webhook URL (channel settings → Integrations → Webhooks). |
+| `format` | `discord` (embeds, in Discord's format) or `json` (below). |
+| `servers` | Only entries from these servers (the mod's `ServerId`, so a webhook follows a server across world resets). Empty: all. |
+| `kinds` | Only these entry kinds: `world_begun`, `arrived`, `died`, `slain`, `faction_founded`, `faction_joined`, `accolade_claimed`, `milestone`. Empty: all. |
+| `username` | Discord only: who the messages appear from. Default `The Chronicle`. |
+| `secret` | JSON only: signs each payload (below). |
+
+**A mirror, not a record.** The Chronicle on the site is the record. Delivery is best-effort and nothing about it is stored:
+
+- Only entries the projector has **just written** are sent, never the Chronicle's history. A world's first projection and a rebuild after a version bump send nothing.
+- Only entries from the **last 5 minutes** are sent, so stats arriving late (e.g. buffered by the mod while this service was down) don't flood a channel when they land. This is judged against the entry's own time, which for deaths and arrivals comes from the game server's clock, so keep that clock in sync.
+- Each message is tried up to **5 times**, with exponential backoff (2s, 4s, 8s…). A rate limit waits as long as the server asks (Discord's `retry_after`). Any other 4xx (a deleted webhook) gives up at once. Retries live in memory, and each webhook's queue holds 100 messages, dropping the oldest when full.
+- Entries are batched up to 10 per message (Discord's embed limit). Discord messages escape Markdown in names and set `allowed_mentions` so a player named `@everyone` can't ping the channel.
+
+**JSON format.** Each POST is one batch:
+
+```json
+{"world": {"id": "<world uuid>", "server_id": "main", "name": "A new world", "url": "https://…/worlds/…/chronicle"},
+ "entries": [{"key": "death:<event id>", "kind": "slain", "occurred_at": "2026-12-10T17:06:13Z",
+              "text": "Aldric_Stone struck down Nyx_Thorn.", "icon": "bloody-sword", "emoji": "⚔️",
+              "player": {"uid": "…", "name": "Nyx_Thorn", "url": "https://…"},
+              "other_player": {"uid": "…", "name": "Aldric_Stone", "url": "https://…"}}]}
+```
+
+`key` is unique within the world and stable, so a receiver can use it to drop duplicates. Empty fields are left out: `note` (e.g. the value a title was won with), `faction` (`{"uid", "name", "url"}`, on faction entries), `subject`, `detail` and `value`. `player` is who the entry is about; `other_player` is a killer or a title's previous holder; `subject`, `detail` and `value` are as in `chronicle_entries`. With a `secret`, requests carry `X-Civsim-Timestamp` (Unix seconds) and `X-Civsim-Signature: sha256=<hex>`: the HMAC-SHA256, keyed by the secret, of the timestamp, a `.`, and the raw body. Check it with a constant-time comparison, and reject old timestamps to stop replays.
 
 Times display in the server's local timezone; set `TZ` (e.g. `TZ=America/Chicago`) to override.
 
@@ -79,6 +130,9 @@ Pass the world's real `server_id`, because every batch updates `worlds.server_id
 
 ```sql
 BEGIN;
+-- The Chronicle mentions fake players too; it rebuilds itself from what's left on the next start.
+DELETE FROM chronicle_entries;
+DELETE FROM chronicle_progress;
 DELETE FROM player_group_members WHERE player_uid LIKE 'devseed-%';
 DELETE FROM player_group_history WHERE player_uid LIKE 'devseed-%';
 DELETE FROM player_groups g WHERE NOT EXISTS (SELECT 1 FROM player_group_members m WHERE m.world_id = g.world_id AND m.group_uid = g.group_uid);
@@ -107,6 +161,7 @@ Every stat is namespaced by **world**: one playthrough, i.e. one fresh save. `wo
 | `player_snapshots` | **gauges** | Timeseries of sampled player state (position, health, saturation and game mode) at one row per player per minute. The mod samples every 5s, and only the latest sample in each minute is kept. `bucket` is the minute and `captured_at` is the real time of the kept sample. |
 | `player_groups`, `player_group_members` | **current state** | Vintage Story player groups, shown as factions, and who is in them with their level (`owner` is the leader, `op` an officer, or `member`). Mirrored from the `groups` list in each player's latest snapshot: a newer snapshot replaces the player's memberships, an older one arriving late is ignored (`world_players.groups_observed_at`), and a snapshot without the field leaves them alone. Offline players keep their last known memberships. `player_groups` also holds each faction's heraldry (`primary_color`, `secondary_color`, `crest`, `motto`), set in game with `/faction` and mirrored the same way: the newest snapshot wins, and NULL means unset. Colours and crests are stored as names from `internal/factions/heraldry.json`, which the mod embeds too; the site resolves them and ignores unknown names, so a colour can be retuned there without touching any save. |
 | `player_group_history` | **history** | Every faction each player has ever been seen in (rows are only added), since `player_group_members` only holds current membership. Feeds the Fickle accolade. |
+| `chronicle_entries`, `chronicle_progress` | **projection** | The Chronicle (see above), derived entirely from the tables above and safe to delete: `chronicle_progress` records how far each world's projection has got and with which version of its logic. |
 | `ingested_events` | bookkeeping | Every accepted event id (see below). |
 
 **Idempotency.** The mod delivers at least once, because it resends a batch whose response it didn't get. Counters are increments, so a replay would double-count. Each batch therefore claims its event ids in `ingested_events` first and writes only the events that weren't already there, all in one transaction. `ingested_events` can be pruned after a few days if it grows large, since the mod never retries for that long.

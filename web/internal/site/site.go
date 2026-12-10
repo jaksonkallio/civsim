@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +25,7 @@ import (
 	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/paths"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
 
@@ -47,6 +47,7 @@ type Store interface {
 	PlayerRecentDeaths(ctx context.Context, worldID, playerUID string, limit int) ([]store.DeathRecord, error)
 	ListGroupMembers(ctx context.Context, worldID string) ([]store.GroupMember, error)
 	AccoladeMetrics(ctx context.Context, worldID string, q store.MetricsQuery) ([]store.PlayerMetrics, error)
+	ListChronicle(ctx context.Context, worldID string, before *store.ChronicleCursor, limit int) ([]store.ChronicleRecord, error)
 }
 
 const (
@@ -91,12 +92,13 @@ func New(st Store, hub *live.Hub, trails *live.Trails, log *slog.Logger, loc *ti
 		"cause":        deathCause,
 		"pct":          func(v float64) string { return fmt.Sprintf("%.1f%%", v) },
 		"worldURL":     worldURL,
-		"accoladesURL": func(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/accolades" },
-		"mapURL":       func(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/map" },
+		"accoladesURL": paths.Accolades,
+		"mapURL":       paths.Map,
+		"chronicleURL": chronicleURL,
 		"icon":         lookupIcon,
 		"iconAuthors":  iconAuthors,
 	}
-	for _, page := range []string{"worlds.html", "players.html", "player.html", "accolades.html", "map.html", "message.html"} {
+	for _, page := range []string{"worlds.html", "players.html", "player.html", "accolades.html", "map.html", "chronicle.html", "message.html"} {
 		t, err := template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+page)
 		if err != nil {
 			return nil, fmt.Errorf("parsing %s: %w", page, err)
@@ -150,6 +152,8 @@ func (s *Site) Register(e *echo.Echo) {
 	e.GET("/worlds/:worldID/live/accolades", s.accoladesStream)
 	e.GET("/worlds/:worldID/map", s.mapPage)
 	e.GET("/worlds/:worldID/live/map", s.mapStream)
+	e.GET("/worlds/:worldID/chronicle", s.chroniclePage)
+	e.GET("/worlds/:worldID/live/chronicle", s.chronicleStream)
 }
 
 // layout is what every page passes to the layout template.
@@ -158,7 +162,7 @@ type layout struct {
 	World  *store.World  // the selected world, if any
 	Worlds []store.World // for the world switcher
 	Crumbs []crumb
-	// Section highlights a tab in the world navigation: "players", "accolades" or "map".
+	// Section highlights a tab in the world navigation: "players", "accolades", "map" or "chronicle".
 	Section string
 }
 
@@ -387,7 +391,7 @@ func (s *Site) playersStream(c *echo.Context) error {
 	if err != nil {
 		return s.worldError(c, err)
 	}
-	return s.stream(c, world.WorldID, func(live.Change) bool { return true }, func(ctx context.Context) (string, error) {
+	return s.stream(c, world.WorldID, func(ch live.Change) bool { return !ch.Chronicle }, func(ctx context.Context) (string, error) {
 		l, err := s.loadPlayersLive(ctx, world)
 		if err != nil {
 			return "", err
