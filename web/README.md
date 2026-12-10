@@ -33,6 +33,35 @@ Point the mod at it by setting `"Endpoint": "http://<host>:8080/api/v1/events"` 
   - Unknown event types or malformed events inside an otherwise good batch are skipped and reported in `skipped`; they don't fail the batch.
 - `GET /healthz` returns 200 when the database is reachable.
 
+### Nix
+
+The repo is a flake (`flake.nix` at its root, the rest in `nix/`):
+
+```sh
+nix build                       # ./result/bin/civsim-web, after running the unit tests
+nix develop                     # Go, gopls and Postgres
+nix build .#checks.x86_64-linux.nixos -L   # boots a VM with the NixOS module and a real Postgres
+```
+
+On NixOS, add the flake as an input and import its module:
+
+```nix
+# inputs.civsim.url = "github:jaksonkallio/civilization-simulator";
+{
+  imports = [ inputs.civsim.nixosModules.default ];
+  services.civsim-web = {
+    enable = true;
+    publicUrl = "https://civsim.example.com";
+    environmentFile = "/run/secrets/civsim.env";            # CIVSIM_API_KEY=...
+    webhooksFile = "/run/secrets/civsim-webhooks.json";     # optional
+  };
+}
+```
+
+By default the module also runs Postgres on the host, with a `civsim` database and role that the service reaches over the Unix socket with peer authentication, so there is no database password to manage. For a database elsewhere, set `database.createLocally = false` and put `DATABASE_URL` in `environmentFile`. The service listens on `127.0.0.1:8080` for a reverse proxy in front of it; set `address = "0.0.0.0"` and `openFirewall = true` to expose it directly. Give secret files as path strings, not Nix paths, which would be copied into the world-readable store; both are read by systemd (the webhooks file as a credential), so they can stay readable by root alone. The service runs as its own `civsim` user, sandboxed by systemd.
+
+When `go.mod` or `go.sum` changes, `vendorHash` in `nix/package.nix` must be updated: set it to `lib.fakeHash`, run `nix build`, and copy in the hash it reports.
+
 ## Stats site
 
 Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. There is no JavaScript of our own: the only script is the Datastar bundle (v1.0.5, vendored in `internal/site/static/` and served with a content-hashed URL). The charts and heatmap are SVG drawn in Go.
