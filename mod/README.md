@@ -5,7 +5,7 @@ Civilization Simulator backend (`../web`). Clients don't need to install it.
 
 ## Building
 
-Requires the .NET 10 SDK and a Vintage Story 1.22+ install (the mod compiles against
+Requires the .NET 10 SDK and a Vintage Story 1.22.7+ install (the mod compiles against
 `VintagestoryAPI.dll`).
 
 ```sh
@@ -14,7 +14,7 @@ cd mod
 dotnet build -c Release                     # -> dist/civsim_0.1.0.zip
 ```
 
-Copy the zip into the server's `Mods/` folder.
+Copy the zip into the server's `Mods/` folder. The server must run Vintage Story 1.22.7 or newer: `modinfo.json` declares it as the minimum game version, so an older server reports the mod as needing a newer game instead of failing in some less obvious way.
 
 ## Configuration
 

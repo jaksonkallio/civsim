@@ -8,6 +8,6 @@
   "side": "Server",
   "requiredOnClient": false,
   "dependencies": {
-    "game": ""
+    "game": "1.22.7"
   }
 }
