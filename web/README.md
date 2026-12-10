@@ -1,6 +1,6 @@
 # civsim web
 
-The Civilization Simulator backend: one Go service that ingests the event batches POSTed by the Vintage Story mod (`../mod`) and stores them as stats in Postgres. A stats frontend will live here later.
+The Civilization Simulator backend: one Go service that ingests the event batches POSTed by the Vintage Story mod (`../mod`), stores them as stats in Postgres, and serves a live stats site.
 
 ## Running
 
@@ -30,6 +30,22 @@ Point the mod at it by setting `"Endpoint": "http://<host>:8080/api/v1/events"` 
   - **500:** a database failure. The mod retries the batch later.
   - Unknown event types or malformed events inside an otherwise good batch are skipped and reported in `skipped`; they don't fail the batch.
 - `GET /healthz` returns 200 when the database is reachable.
+
+## Stats site
+
+Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. There is no JavaScript of our own: the only script is the Datastar bundle (v1.0.5, vendored in `internal/site/static/` and served with a content-hashed URL). The charts and heatmap are SVG drawn in Go.
+
+| Page | Path |
+|---|---|
+| Realm selector (newest world first) | `/` |
+| Adventurers in a world, live | `/worlds/:worldID/players` |
+| One adventurer: stats, live vitals, vitals charts (1h/6h/24h), days-played heatmap, top blocks and creatures, deaths | `/worlds/:worldID/players/:username` |
+
+**Live updates.** Each page opens one stream (`/worlds/:worldID/live/players[/:username]`) with `data-init="@get(...)"`. When a batch is stored, the ingest handler tells an in-process hub (`internal/live`) which players changed. Each open stream then re-renders its live fragment from Postgres, and Datastar morphs it in by element id. A stream renders at most once a second, plus every 10s regardless, so a player who stops sending snapshots drops offline without any other activity.
+
+**Online status and time played come from snapshots,** not join/leave events, which can be missed. A player is online if they sent a snapshot (or joined) in the last 30s with no leave after it. Time played is the number of stored snapshot minutes.
+
+Times display in the server's local timezone; set `TZ` (e.g. `TZ=America/Chicago`) to override.
 
 ## Testing
 

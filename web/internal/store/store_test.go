@@ -62,7 +62,7 @@ func openTestStore(t *testing.T) *Store {
 func post(t *testing.T, st *Store, body string) (int, string) {
 	t.Helper()
 	e := echo.New()
-	h := ingest.NewHandler(st, slog.New(slog.DiscardHandler))
+	h := ingest.NewHandler(st, nil, slog.New(slog.DiscardHandler))
 	e.POST("/api/v1/events", h.PostEvents)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -241,5 +241,82 @@ func TestIngestRejectsBadEnvelope(t *testing.T) {
 		if code, resp := post(t, st, body); code != http.StatusBadRequest {
 			t.Errorf("%s: got %d %s, want 400", name, code, resp)
 		}
+	}
+}
+
+func TestReadQueries(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	const world = "world-reads"
+	snap := func(id, at string, health int) string {
+		return event(id, "player_snapshot", at, alice, fmt.Sprintf(`{"game_mode":"Survival","health":%d,"max_health":15,"saturation":800}`, health))
+	}
+	body := batch(world,
+		event("r1", "player_join", "2026-12-10T03:00:00Z", alice, `{"role":"suplayer"}`),
+		snap("r2", "2026-12-10T03:00:05Z", 15),
+		snap("r3", "2026-12-10T03:01:05Z", 14),
+		snap("r4", "2026-12-10T04:10:05Z", 9), // a later minute, in the next hour
+		event("r5", "block_broken", "2026-12-10T03:00:10Z", alice, `{"block_code":"game:rock-granite"}`),
+		event("r6", "block_broken", "2026-12-10T03:00:20Z", alice, `{"block_code":"game:rock-granite"}`),
+		event("r7", "block_broken", "2026-12-10T03:00:30Z", alice, `{"block_code":"game:soil-low-normal"}`),
+		event("r8", "player_join", "2026-12-10T03:02:00Z", bob, `{"role":"suplayer"}`),
+		event("r9", "player_death", "2026-12-10T03:03:00Z", bob, `{"damage_source":"Player","damage_type":"PiercingAttack","pvp":true,"killer_entity_code":"game:player","killer_player":{"uid":"+aliceUID","name":"Alice"}}`),
+		event("r10", "player_leave", "2026-12-10T04:11:00Z", alice, `{"reason":"disconnect","session_seconds":4260}`),
+	)
+	if code, resp := post(t, st, body); code != http.StatusOK {
+		t.Fatalf("post: %d %s", code, resp)
+	}
+
+	worlds, err := st.ListWorlds(ctx)
+	if err != nil || len(worlds) != 1 || worlds[0].PlayerCount != 2 || worlds[0].DisplayName() != world {
+		t.Fatalf("ListWorlds = %+v, %v", worlds, err)
+	}
+	if _, err := st.GetWorld(ctx, "missing"); err != ErrNotFound {
+		t.Errorf("GetWorld(missing) err = %v, want ErrNotFound", err)
+	}
+
+	// Case-insensitive name lookup.
+	p, err := st.PlayerSummaryByName(ctx, world, "ALICE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.OnlineMinutes != 3 {
+		t.Errorf("OnlineMinutes = %d, want 3 (one per stored snapshot minute)", p.OnlineMinutes)
+	}
+	if p.BlocksBroken != 3 || p.PvPKills != 1 || p.Deaths != 0 {
+		t.Errorf("broken=%d pvp=%d deaths=%d, want 3, 1, 0", p.BlocksBroken, p.PvPKills, p.Deaths)
+	}
+	if p.Health == nil || *p.Health != 9 || p.LastLeaveAt == nil || p.LastSnapshotAt == nil {
+		t.Errorf("latest state = health %v, leave %v, snapshot %v", p.Health, p.LastLeaveAt, p.LastSnapshotAt)
+	}
+	if _, err := st.PlayerSummaryByName(ctx, world, "nobody"); err != ErrNotFound {
+		t.Errorf("unknown player err = %v, want ErrNotFound", err)
+	}
+
+	players, err := st.ListPlayerSummaries(ctx, world)
+	if err != nil || len(players) != 2 {
+		t.Fatalf("ListPlayerSummaries = %d players, %v", len(players), err)
+	}
+	for _, pl := range players {
+		if pl.Name == "Bob" && pl.Deaths != 1 {
+			t.Errorf("Bob deaths = %d, want 1", pl.Deaths)
+		}
+	}
+
+	since := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	if series, err := st.PlayerSeries(ctx, world, p.UID, since); err != nil || len(series) != 3 {
+		t.Errorf("PlayerSeries = %d points, %v", len(series), err)
+	}
+	hours, err := st.PlayerHourlyMinutes(ctx, world, p.UID, since)
+	if err != nil || len(hours) != 2 || hours[0].Minutes != 2 || hours[1].Minutes != 1 {
+		t.Errorf("PlayerHourlyMinutes = %+v, %v", hours, err)
+	}
+	top, err := st.PlayerTopSubjects(ctx, world, p.UID, "block_broken", 8)
+	if err != nil || len(top) != 2 || top[0].Subject != "game:rock-granite" || top[0].Count != 2 {
+		t.Errorf("PlayerTopSubjects = %+v, %v", top, err)
+	}
+	deaths, err := st.PlayerRecentDeaths(ctx, world, "bobUID", 10)
+	if err != nil || len(deaths) != 1 || deaths[0].KillerName != "Alice" {
+		t.Errorf("PlayerRecentDeaths = %+v, %v", deaths, err)
 	}
 }

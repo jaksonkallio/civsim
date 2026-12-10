@@ -1,0 +1,335 @@
+package site
+
+import (
+	"bufio"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+)
+
+var now = time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
+
+func ptr[T any](v T) *T { return &v }
+
+func TestIsOnline(t *testing.T) {
+	for name, tc := range map[string]struct {
+		p    store.PlayerSummary
+		want bool
+	}{
+		"recent snapshot":        {store.PlayerSummary{LastSnapshotAt: ptr(now.Add(-8 * time.Second))}, true},
+		"stale snapshot":         {store.PlayerSummary{LastSnapshotAt: ptr(now.Add(-2 * time.Minute))}, false},
+		"never seen":             {store.PlayerSummary{}, false},
+		"left after last sample": {store.PlayerSummary{LastSnapshotAt: ptr(now.Add(-6 * time.Second)), LastLeaveAt: ptr(now.Add(-2 * time.Second))}, false},
+		"rejoined after leaving": {store.PlayerSummary{LastLeaveAt: ptr(now.Add(-time.Minute)), LastJoinAt: ptr(now.Add(-3 * time.Second))}, true},
+		// A crash sends no leave: the player must still drop offline once snapshots stop.
+		"crashed, no leave": {store.PlayerSummary{LastJoinAt: ptr(now.Add(-time.Hour)), LastSnapshotAt: ptr(now.Add(-time.Minute))}, false},
+	} {
+		if got := isOnline(tc.p, now); got != tc.want {
+			t.Errorf("%s: online = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestFormatting(t *testing.T) {
+	for in, want := range map[int]string{0: "0m", 45: "45m", 192: "3h 12m", 3120: "2d 4h"} {
+		if got := formatMinutes(in); got != want {
+			t.Errorf("formatMinutes(%d) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567", -4500: "-4,500"} {
+		if got := formatCount(in); got != want {
+			t.Errorf("formatCount(%d) = %q, want %q", in, got, want)
+		}
+	}
+	if got := prettyCode("game:fox-red-adult-female"); got != "Fox red adult female" {
+		t.Errorf("prettyCode = %q", got)
+	}
+	if got := deathCause(store.DeathRecord{KillerEntityCode: "game:wolf-male"}); got != "Slain by wolf male" {
+		t.Errorf("deathCause = %q", got)
+	}
+	if got := deathCause(store.DeathRecord{DamageSource: "Fall", DamageType: "Gravity"}); got != "Fell to their death" {
+		t.Errorf("deathCause = %q", got)
+	}
+	// The stream URL sits in a single-quoted Datastar expression; a quote must not get through.
+	if got := streamURL("worlds", "w1", "live", "players", "o'neil"); strings.Contains(got, "'") {
+		t.Errorf("streamURL leaked a quote: %q", got)
+	}
+}
+
+func TestLineChartBreaksAtGaps(t *testing.T) {
+	r := findRange("6h")
+	pt := func(minsAgo int, v float64) store.SeriesPoint {
+		return store.SeriesPoint{At: now.Add(-time.Duration(minsAgo) * time.Minute), Health: ptr(v)}
+	}
+	series := []store.SeriesPoint{pt(120, 15), pt(119, 14), pt(118, 13), pt(30, 10), pt(29, 9)} // offline in between
+	c := buildLineChart(series, func(p store.SeriesPoint) *float64 { return p.Health }, now, r, 15, time.UTC)
+	if c.Empty {
+		t.Fatal("chart unexpectedly empty")
+	}
+	if n := strings.Count(c.Line, "M"); n != 2 {
+		t.Errorf("line has %d segments, want 2 (broken across the offline gap): %s", n, c.Line)
+	}
+	if len(c.XTicks) != 6 {
+		t.Errorf("6h range has %d hourly ticks, want 6", len(c.XTicks))
+	}
+	if hour := buildLineChart(series, func(p store.SeriesPoint) *float64 { return p.Health }, now, findRange("1h"), 15, time.UTC); len(hour.XTicks) != 7 {
+		t.Errorf("1h range has %d ten-minute ticks, want 7 (14:30 through 15:30, both ends on the mark)", len(hour.XTicks))
+	}
+	if empty := buildLineChart(nil, func(p store.SeriesPoint) *float64 { return p.Health }, now, r, 15, time.UTC); !empty.Empty {
+		t.Error("chart with no samples should be empty")
+	}
+}
+
+func TestHeatmap(t *testing.T) {
+	worldStart := now.Add(-3 * 24 * time.Hour)
+	first, weeks := heatmapStart(now, worldStart, time.UTC)
+	if weeks != heatMinWeek {
+		t.Errorf("a 3-day-old world shows %d weeks, want the minimum %d", weeks, heatMinWeek)
+	}
+	if first.Weekday() != time.Sunday {
+		t.Errorf("heatmap starts on %s, want Sunday", first.Weekday())
+	}
+	today := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	hm := buildHeatmap([]store.HourMinutes{
+		{Hour: today.Add(9 * time.Hour), Minutes: 60},
+		{Hour: today.Add(10 * time.Hour), Minutes: 60}, // same day: 120 minutes in total
+		{Hour: today.Add(-24 * time.Hour), Minutes: 10},
+	}, first, weeks, now, time.UTC)
+	if hm.TotalMinutes != 130 {
+		t.Errorf("total = %d, want 130", hm.TotalMinutes)
+	}
+	levels := map[string]int{}
+	for _, c := range hm.Cells {
+		levels[c.Title] = c.Level
+	}
+	if lv := levels["Thu, Dec 10: 2h 0m in the realm"]; lv != 3 {
+		t.Errorf("today's level = %d, want 3 (120 minutes)", lv)
+	}
+	if lv := levels["Wed, Dec 9: 10m in the realm"]; lv != 1 {
+		t.Errorf("yesterday's level = %d, want 1", lv)
+	}
+	// No cells for days after today (Friday, Saturday of this week).
+	if want := (weeks-1)*7 + int(now.Weekday()) + 1; len(hm.Cells) != want {
+		t.Errorf("%d cells, want %d", len(hm.Cells), want)
+	}
+}
+
+// fakeStore serves canned data.
+type fakeStore struct {
+	worlds  []store.World
+	players []store.PlayerSummary
+}
+
+func (f *fakeStore) ListWorlds(context.Context) ([]store.World, error) { return f.worlds, nil }
+func (f *fakeStore) GetWorld(_ context.Context, id string) (store.World, error) {
+	for _, w := range f.worlds {
+		if w.WorldID == id {
+			return w, nil
+		}
+	}
+	return store.World{}, store.ErrNotFound
+}
+func (f *fakeStore) ListPlayerSummaries(context.Context, string) ([]store.PlayerSummary, error) {
+	return f.players, nil
+}
+func (f *fakeStore) PlayerSummaryByName(_ context.Context, _, name string) (store.PlayerSummary, error) {
+	for _, p := range f.players {
+		if strings.EqualFold(p.Name, name) {
+			return p, nil
+		}
+	}
+	return store.PlayerSummary{}, store.ErrNotFound
+}
+func (f *fakeStore) PlayerSeries(context.Context, string, string, time.Time) ([]store.SeriesPoint, error) {
+	return []store.SeriesPoint{{At: now.Add(-time.Minute), Health: ptr(12.0), MaxHealth: ptr(15.0), Saturation: ptr(900.0)}}, nil
+}
+func (f *fakeStore) PlayerHourlyMinutes(context.Context, string, string, time.Time) ([]store.HourMinutes, error) {
+	return []store.HourMinutes{{Hour: now.Truncate(time.Hour), Minutes: 30}}, nil
+}
+func (f *fakeStore) PlayerTopSubjects(_ context.Context, _, _, action string, _ int) ([]store.SubjectCount, error) {
+	if action == "creature_killed" {
+		return []store.SubjectCount{{Subject: "game:fox-red-adult-female", Count: 3}}, nil
+	}
+	return nil, nil
+}
+func (f *fakeStore) PlayerRecentDeaths(context.Context, string, string, int) ([]store.DeathRecord, error) {
+	return []store.DeathRecord{{At: now.Add(-time.Hour), DamageSource: "Entity", KillerEntityCode: "game:fox-red-adult-female"}}, nil
+}
+
+func newTestSite(t *testing.T) (*Site, *echo.Echo, *live.Hub, *fakeStore) {
+	t.Helper()
+	fs := &fakeStore{
+		worlds: []store.World{
+			{WorldID: "w-jan", ServerID: "srv", Label: "January 2027", GameVersion: "1.22.7", FirstSeenAt: now.Add(-24 * time.Hour), LastSeenAt: now, PlayerCount: 1},
+			{WorldID: "w-dec", ServerID: "srv", WorldName: "A new world", FirstSeenAt: now.Add(-40 * 24 * time.Hour), LastSeenAt: now.Add(-30 * 24 * time.Hour)},
+		},
+		players: []store.PlayerSummary{
+			{UID: "u1", Name: "Alice", FirstSeenAt: now.Add(-time.Hour), LastSeenAt: now, OnlineMinutes: 75,
+				LastSnapshotAt: ptr(now.Add(-5 * time.Second)), Health: ptr(12.0), MaxHealth: ptr(15.0), Saturation: ptr(900.0),
+				BlocksBroken: 1234, CreaturesKilled: 3},
+			{UID: "u2", Name: "Bob", FirstSeenAt: now.Add(-2 * time.Hour), LastSeenAt: now.Add(-90 * time.Minute), OnlineMinutes: 20,
+				LastSnapshotAt: ptr(now.Add(-90 * time.Minute))},
+		},
+	}
+	hub := live.NewHub()
+	s, err := New(fs, hub, slog.New(slog.DiscardHandler), time.UTC, make(chan struct{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return now }
+	e := echo.New()
+	s.Register(e)
+	return s, e, hub, fs
+}
+
+func get(e *echo.Echo, path string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}
+
+func TestPages(t *testing.T) {
+	_, e, _, _ := newTestSite(t)
+	for _, tc := range []struct {
+		path string
+		code int
+		want []string
+	}{
+		{"/", 200, []string{"Current realm", "January 2027", "Realms of old", "A new world", `/worlds/w-jan/players`, "1 adventurer · Vintage Story 1.22.7 · last stirred"}},
+		{"/worlds/w-jan/players", 200, []string{
+			"1 online", "2 adventurers", `href="/worlds/w-jan/players/Alice"`, "1,234", "1h 15m", "Seen 1h ago",
+			`data-init="@get('/worlds/w-jan/live/players', {retry: 'always'`, `id="players-live"`, "width: 80.0%",
+		}},
+		{"/worlds/w-jan/players/alice", 200, []string{
+			"<h1>Alice</h1>", "Online", "Fox red adult female", "Slain by fox red adult female",
+			`class="chart"`, `class="heatmap"`, `id="player-live"`, `id="player-vitals-now"`, "12 / 15", `aria-current="page">24h</a>`, "<h2>Vitals</h2>",
+		}},
+		{"/worlds/w-jan/players/alice?range=1h", 200, []string{`aria-current="page">1h</a>`}},
+		{"/worlds/w-jan/players/alice?range=30d", 200, []string{`aria-current="page">24h</a>`}}, // retired range falls back to the default
+		{"/worlds/nope/players", 404, []string{"No such realm"}},
+		{"/worlds/w-jan/players/nobody", 404, []string{"No such adventurer"}},
+		{"/worlds/w-jan", 302, nil},
+	} {
+		rec := get(e, tc.path)
+		if rec.Code != tc.code {
+			t.Errorf("%s: status %d, want %d", tc.path, rec.Code, tc.code)
+			continue
+		}
+		// Players don't care which server hosted a realm.
+		if strings.Contains(rec.Body.String(), "Server srv") {
+			t.Errorf("%s: shows the server id", tc.path)
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(rec.Body.String(), w) {
+				t.Errorf("%s: missing %q", tc.path, w)
+			}
+		}
+	}
+}
+
+func TestStaticAssetsAreVersioned(t *testing.T) {
+	s, e, _, _ := newTestSite(t)
+	url := s.assets["datastar.js"]
+	if !strings.Contains(url, "?v=") {
+		t.Fatalf("datastar.js URL not versioned: %q", url)
+	}
+	rec := get(e, url)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Datastar v1.0.5") {
+		t.Fatalf("serving %s: %d", url, rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("versioned asset Cache-Control = %q", cc)
+	}
+}
+
+// TestPlayersStream opens the live endpoint and checks it sends the fragment at once, then again
+// after an ingest notification.
+func TestPlayersStream(t *testing.T) {
+	_, e, hub, fs := newTestSite(t)
+	srv := httptest.NewServer(e)
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/worlds/w-jan/live/players", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type %q", ct)
+	}
+	events := readEvents(resp)
+
+	first := <-events
+	if !strings.Contains(first, "event: datastar-patch-elements") || !strings.Contains(first, `id="players-live"`) || !strings.Contains(first, "Alice") {
+		t.Fatalf("first event missing the fragment:\n%s", first)
+	}
+
+	// A new player appears; the stream should push an updated roster.
+	fs.players = append(fs.players, store.PlayerSummary{UID: "u3", Name: "Carol", FirstSeenAt: now, LastSeenAt: now, LastSnapshotAt: ptr(now)})
+	hub.PlayersChanged("w-jan", []string{"u3"})
+	select {
+	case ev := <-events:
+		if !strings.Contains(ev, "Carol") || !strings.Contains(ev, "2 online") {
+			t.Errorf("update missing Carol:\n%s", ev)
+		}
+	case <-ctx.Done():
+		t.Fatal("no update after PlayersChanged")
+	}
+}
+
+// TestPlayerStream checks the player stream patches both live regions: the header and tiles, and
+// the current vitals inside the (otherwise static) Vitals panel.
+func TestPlayerStream(t *testing.T) {
+	_, e, _, _ := newTestSite(t)
+	srv := httptest.NewServer(e)
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/worlds/w-jan/live/players/alice", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	first := <-readEvents(resp)
+	for _, want := range []string{`id="player-live"`, `id="player-vitals-now"`, "12 / 15"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("player stream missing %q:\n%s", want, first)
+		}
+	}
+}
+
+// readEvents splits an SSE body into events (separated by blank lines).
+func readEvents(resp *http.Response) <-chan string {
+	out := make(chan string)
+	go func() {
+		defer close(out)
+		sc := bufio.NewScanner(resp.Body)
+		sc.Buffer(make([]byte, 1<<20), 1<<20)
+		var b strings.Builder
+		for sc.Scan() {
+			if sc.Text() == "" {
+				if b.Len() > 0 {
+					out <- b.String()
+					b.Reset()
+				}
+				continue
+			}
+			b.WriteString(sc.Text() + "\n")
+		}
+	}()
+	return out
+}

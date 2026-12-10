@@ -1,0 +1,29 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Civilization Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&display=swap">
+  <link rel="stylesheet" href="{{asset "style.css"}}">
+  <script type="module" src="{{asset "datastar.js"}}"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/"><span class="sigil" aria-hidden="true">⚜</span> Civilization Simulator</a>
+    {{if .World}}{{template "world-switcher" .}}{{end}}
+  </header>
+  <main>
+    {{if .Crumbs}}
+    <nav class="crumbs" aria-label="Breadcrumb">
+      {{range $i, $c := .Crumbs}}{{if $i}}<span class="sep" aria-hidden="true">›</span>{{end}}{{if $c.URL}}<a href="{{$c.URL}}">{{$c.Label}}</a>{{else}}<span aria-current="page">{{$c.Label}}</span>{{end}}{{end}}
+    </nav>
+    {{end}}
+    {{template "content" .}}
+  </main>
+  <footer class="colophon"><span aria-hidden="true">❦</span></footer>
+</body>
+</html>
+{{end}}

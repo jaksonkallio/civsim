@@ -1,0 +1,28 @@
+{{define "content"}}
+<h1>Choose a realm</h1>
+{{if .Latest}}
+<a class="realm featured" href="{{worldURL .Latest.WorldID}}">
+  <span class="badge">Current realm</span>
+  <h2>{{.Latest.DisplayName}}</h2>
+  <p class="meta">{{template "realm-meta" .Latest}} · last stirred {{ago .Latest.LastSeenAt}}</p>
+  <span class="enter">Enter the realm →</span>
+</a>
+{{if .Older}}
+<h2 class="section">Realms of old</h2>
+<ul class="realms">
+  {{range .Older}}
+  <li>
+    <a class="realm" href="{{worldURL .WorldID}}">
+      <h3>{{.DisplayName}}</h3>
+      <p class="meta">{{template "realm-meta" .}}</p>
+    </a>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{else}}
+<p class="empty">No realms are recorded yet. Point a server's civsim mod at this site and its world will appear here.</p>
+{{end}}
+{{end}}
+
+{{define "realm-meta"}}Founded {{date .FirstSeenAt}} · {{.PlayerCount}} adventurer{{if ne .PlayerCount 1}}s{{end}}{{if .GameVersion}} · Vintage Story {{.GameVersion}}{{end}}{{end}}
