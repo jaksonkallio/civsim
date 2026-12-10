@@ -32,3 +32,8 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# .NET / mod build output
+mod/bin/
+mod/obj/
+mod/dist/
