@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/accolades"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 // Version is the projection logic's version. Bump it whenever a change would derive different

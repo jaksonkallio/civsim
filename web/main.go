@@ -16,12 +16,12 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/site"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/webhook"
+	"github.com/jaksonkallio/civsim/web/internal/chronicle"
+	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/civsim/web/internal/live"
+	"github.com/jaksonkallio/civsim/web/internal/site"
+	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/webhook"
 )
 
 // maxBatchBytes caps a request body. The mod's largest batch (10k events) is a few MB.

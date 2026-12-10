@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/chronicle"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 const (

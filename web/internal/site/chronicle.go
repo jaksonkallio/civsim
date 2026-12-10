@@ -13,10 +13,10 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/paths"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/chronicle"
+	"github.com/jaksonkallio/civsim/web/internal/live"
+	"github.com/jaksonkallio/civsim/web/internal/paths"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 // chroniclePageSize is how many entries one page of the Chronicle shows.

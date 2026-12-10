@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 func TestBuildRealmMapFitsPlayers(t *testing.T) {

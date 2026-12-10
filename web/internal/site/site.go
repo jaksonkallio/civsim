@@ -22,11 +22,11 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/starfederation/datastar-go/datastar"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/paths"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/accolades"
+	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/civsim/web/internal/live"
+	"github.com/jaksonkallio/civsim/web/internal/paths"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 //go:embed templates/*.html

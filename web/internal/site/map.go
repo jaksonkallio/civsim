@@ -7,8 +7,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/live"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 type mapLive struct {

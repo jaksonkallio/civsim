@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
+	"github.com/jaksonkallio/civsim/web/internal/ingest"
 )
 
 func TestTrails(t *testing.T) {

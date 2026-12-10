@@ -26,7 +26,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
+	"github.com/jaksonkallio/civsim/web/internal/ingest"
 )
 
 type faction struct {

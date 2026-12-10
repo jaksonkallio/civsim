@@ -16,7 +16,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
+	"github.com/jaksonkallio/civsim/web/internal/chronicle"
 )
 
 // Formats a webhook can take.

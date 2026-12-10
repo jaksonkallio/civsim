@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/chronicle"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 var now = time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)

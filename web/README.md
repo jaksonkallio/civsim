@@ -46,7 +46,7 @@ nix build .#checks.x86_64-linux.nixos -L   # boots a VM with the NixOS module an
 On NixOS, add the flake as an input and import its module:
 
 ```nix
-# inputs.civsim.url = "github:jaksonkallio/civilization-simulator";
+# inputs.civsim.url = "github:jaksonkallio/civsim";
 {
   imports = [ inputs.civsim.nixosModules.default ];
   services.civsim-web = {

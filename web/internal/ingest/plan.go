@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/factions"
+	"github.com/jaksonkallio/civsim/web/internal/factions"
 )
 
 // Stats come in three shapes:
