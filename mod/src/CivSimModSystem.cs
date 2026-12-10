@@ -1,0 +1,76 @@
+using CivSim.Events;
+using CivSim.Transport;
+using Vintagestory.API.Common;
+using Vintagestory.API.Server;
+
+namespace CivSim;
+
+public class CivSimModSystem : ModSystem
+{
+    private ICoreServerAPI? _api;
+    private EventSink? _sink;
+
+    public override bool ShouldLoad(EnumAppSide forSide) => forSide == EnumAppSide.Server;
+
+    public override void StartServerSide(ICoreServerAPI api)
+    {
+        _api = api;
+        var config = LoadConfig(api);
+
+        _sink = new EventSink(config, Mod.Logger, Mod.Info.Version);
+        api.Event.SaveGameLoaded += () => _sink.WorldId = api.WorldManager.SaveGame.SavegameIdentifier;
+
+        new EventHooks(api, config, _sink).Register();
+        RegisterCommands(api);
+
+        _sink.Start();
+        Mod.Logger.Notification("Event reporting started → {0}",
+            _sink.DryRun ? "dry-run (set Endpoint in ModConfig/" + CivSimConfig.FileName + " to send)" : config.Endpoint);
+    }
+
+    private CivSimConfig LoadConfig(ICoreServerAPI api)
+    {
+        CivSimConfig? config = null;
+        try
+        {
+            config = api.LoadModConfig<CivSimConfig>(CivSimConfig.FileName);
+        }
+        catch (Exception e)
+        {
+            Mod.Logger.Error("Could not read ModConfig/{0}, using defaults: {1}", CivSimConfig.FileName, e.Message);
+        }
+
+        config ??= new CivSimConfig();
+        config.Sanitize();
+        // Write back so newly added options show up in the file with their defaults.
+        api.StoreModConfig(config, CivSimConfig.FileName);
+        return config;
+    }
+
+    private void RegisterCommands(ICoreServerAPI api)
+    {
+        api.ChatCommands.Create("civsim")
+            .WithDescription("Civilization Simulator event reporting")
+            .RequiresPrivilege(Privilege.controlserver)
+            .BeginSubCommand("status")
+                .WithDescription("Show event queue and delivery stats")
+                .HandleWith(_ => TextCommandResult.Success(_sink?.Status() ?? "not running"))
+            .EndSubCommand()
+            .BeginSubCommand("flush")
+                .WithDescription("Send queued events now")
+                .HandleWith(_ =>
+                {
+                    _sink?.RequestFlush();
+                    return TextCommandResult.Success("Flush requested.");
+                })
+            .EndSubCommand();
+    }
+
+    public override void Dispose()
+    {
+        // Runs on server shutdown, after the Shutdown run phase has queued server_stop.
+        _sink?.Dispose();
+        _sink = null;
+        base.Dispose();
+    }
+}

@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>CivSim</AssemblyName>
+    <RootNamespace>CivSim</RootNamespace>
+    <!-- Keep in sync with modinfo.json -->
+    <Version>0.1.0</Version>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <OutputPath>bin/$(Configuration)/</OutputPath>
+
+    <!-- Path to a Vintage Story install (the folder containing VintagestoryAPI.dll).
+         Set the VINTAGE_STORY env var, or pass -p:VintageStoryPath=... -->
+    <VintageStoryPath Condition="'$(VintageStoryPath)' == ''">$(VINTAGE_STORY)</VintageStoryPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="VintagestoryAPI">
+      <HintPath>$(VintageStoryPath)/VintagestoryAPI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="modinfo.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CheckVintageStoryPath" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(VintageStoryPath)/VintagestoryAPI.dll')"
+           Text="VintagestoryAPI.dll not found. Set the VINTAGE_STORY environment variable to your Vintage Story install directory (or pass -p:VintageStoryPath=...)." />
+  </Target>
+
+  <!-- `dotnet build -c Release` produces dist/civsim_<version>.zip, ready to drop into the server's Mods/ folder. -->
+  <Target Name="PackageMod" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <MakeDir Directories="$(MSBuildProjectDirectory)/dist" />
+    <ZipDirectory SourceDirectory="$(OutDir)" DestinationFile="$(MSBuildProjectDirectory)/dist/civsim_$(Version).zip" Overwrite="true" />
+  </Target>
+
+</Project>
