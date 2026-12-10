@@ -1,0 +1,245 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/labstack/echo/v5"
+
+	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
+)
+
+// Integration tests run against a real Postgres when CIVSIM_TEST_DATABASE_URL is set, e.g.
+//
+//	CIVSIM_TEST_DATABASE_URL='postgres:///localdev?host=/run/postgresql&user=localdev' go test ./...
+//
+// Each test gets its own schema, dropped afterwards, so they never touch existing data.
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	base := os.Getenv("CIVSIM_TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("CIVSIM_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+
+	schema := fmt.Sprintf("civsim_test_%d", time.Now().UnixNano())
+	admin, err := pgx.Connect(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+		admin.Close(context.Background())
+	})
+
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	st, err := Open(ctx, base+sep+"search_path="+schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// post sends a raw batch through the real HTTP handler, as the mod would.
+func post(t *testing.T, st *Store, body string) (int, string) {
+	t.Helper()
+	e := echo.New()
+	h := ingest.NewHandler(st, slog.New(slog.DiscardHandler))
+	e.POST("/api/v1/events", h.PostEvents)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	return rec.Code, rec.Body.String()
+}
+
+func scalar[T any](t *testing.T, st *Store, sql string, args ...any) T {
+	t.Helper()
+	var v T
+	if err := st.pool.QueryRow(context.Background(), sql, args...).Scan(&v); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return v
+}
+
+// batch builds a payload in the exact shape the mod sends (including its 7-digit fractional
+// seconds and System.Text.Json's + escaping of '+').
+func batch(worldID string, events ...string) string {
+	return `{"schema_version":1,"server_id":"test-server","world_id":"` + worldID + `","mod_version":"0.1.0",` +
+		`"sent_at":"2026-12-10T02:26:43.4438741Z","events":[` + strings.Join(events, ",") + `]}`
+}
+
+const alice = `"player":{"uid":"+aliceUID","name":"Alice"}`
+const bob = `"player":{"uid":"bobUID","name":"Bob"}`
+const gt = `"game_time":{"total_days":36.3644,"year":0,"month":5,"day_of_year":36,"hour_of_day":8.75}`
+const pos = `"position":{"x":512012,"y":124,"z":511999,"dimension":0}`
+
+func event(id, typ, at, player, data string) string {
+	parts := []string{`"id":"` + id + `"`, `"type":"` + typ + `"`, `"occurred_at":"` + at + `"`, gt, pos}
+	if player != "" {
+		parts = append(parts, player)
+	}
+	return "{" + strings.Join(append(parts, `"data":`+data), ",") + "}"
+}
+
+func TestIngestEndToEnd(t *testing.T) {
+	st := openTestStore(t)
+	const world = "world-dec-2026"
+
+	first := batch(world,
+		event("e1", "server_start", "2026-12-10T02:21:49.435474Z", "", `{"game_version":"1.22.7","world_name":"A new world","seed":1394003223,"map_size":[1024000,256,1024000],"default_spawn":{"x":512000,"y":123,"z":512000,"dimension":0}}`),
+		event("e2", "player_join", "2026-12-10T02:23:26.6352075Z", alice, `{"role":"suplayer"}`),
+		event("e3", "player_first_join", "2026-12-10T02:23:26.6503552Z", alice, `{}`),
+		event("e4", "block_broken", "2026-12-10T02:23:41.1Z", alice, `{"block_code":"game:fern-eaglefern","held_item_code":null}`),
+		event("e5", "block_broken", "2026-12-10T02:50:00Z", alice, `{"block_code":"game:fern-eaglefern","held_item_code":"game:stick"}`),
+		event("e6", "creature_killed", "2026-12-10T02:51:00Z", alice, `{"entity_code":"game:chicken-rooster","entity_id":42,"damage_source":"Player","damage_type":"BluntAttack"}`),
+		event("e7", "player_snapshot", "2026-12-10T02:24:00Z", alice, `{"game_mode":"Survival","health":15,"max_health":15,"saturation":1478.3516}`),
+		event("e8", "player_join", "2026-12-10T02:30:00Z", bob, `{"role":"suplayer"}`),
+		event("e9", "player_death", "2026-12-10T02:55:00Z", bob, `{"damage_source":"Player","damage_type":"PiercingAttack","pvp":true,"killer_entity_code":"game:player","killer_player":{"uid":"+aliceUID","name":"Alice"},"source_entity_code":"game:arrow-flint"}`),
+		event("e10", "player_leave", "2026-12-10T02:56:00Z", alice, `{"reason":"disconnect","session_seconds":75.1}`),
+		event("e11", "brand_new_event", "2026-12-10T02:56:00Z", alice, `{}`),
+	)
+
+	code, body := post(t, st, first)
+	if code != http.StatusOK {
+		t.Fatalf("first post: %d %s", code, body)
+	}
+	if !strings.Contains(body, `"stored":10`) || !strings.Contains(body, `"duplicates":0`) {
+		t.Errorf("unexpected result: %s", body)
+	}
+
+	// World namespace, filled in from server_start.
+	if got := scalar[string](t, st, "SELECT world_name FROM worlds WHERE world_id = $1 AND server_id = 'test-server'", world); got != "A new world" {
+		t.Errorf("world_name = %q", got)
+	}
+
+	// Counters: two fern breaks in the 02:00 hour collapse into one row.
+	if got := scalar[int64](t, st, `SELECT count FROM player_action_counts
+		WHERE world_id = $1 AND player_uid = '+aliceUID' AND action = 'block_broken' AND subject = 'game:fern-eaglefern'
+		AND bucket = '2026-12-10T02:00:00Z'`, world); got != 2 {
+		t.Errorf("fern count = %d, want 2", got)
+	}
+	if got := scalar[int64](t, st, `SELECT count FROM player_action_counts WHERE action = 'creature_killed' AND subject = 'game:chicken-rooster'`); got != 1 {
+		t.Errorf("chicken count = %d, want 1", got)
+	}
+
+	// Discrete: the PvP kill keeps full fidelity, killer included.
+	if got := scalar[string](t, st, "SELECT killer_player_uid FROM player_deaths WHERE world_id = $1 AND player_uid = 'bobUID' AND pvp", world); got != "+aliceUID" {
+		t.Errorf("killer = %q", got)
+	}
+	if got := scalar[float64](t, st, "SELECT session_seconds FROM player_leaves WHERE event_id = 'e10'"); got != 75.1 {
+		t.Errorf("session_seconds = %v", got)
+	}
+	if got := scalar[bool](t, st, "SELECT first_joined_at IS NOT NULL FROM world_players WHERE world_id = $1 AND player_uid = '+aliceUID'", world); !got {
+		t.Error("first_joined_at not set from player_first_join")
+	}
+	if got := scalar[int](t, st, "SELECT count(*) FROM server_lifecycle_events WHERE kind = 'start'"); got != 1 {
+		t.Errorf("server starts = %d", got)
+	}
+
+	// Gauges.
+	if got := scalar[float64](t, st, "SELECT saturation FROM player_snapshots WHERE world_id = $1 AND player_uid = '+aliceUID'", world); got != 1478.3516 {
+		t.Errorf("saturation = %v", got)
+	}
+
+	// A retried batch must not double-count.
+	code, body = post(t, st, first)
+	if code != http.StatusOK || !strings.Contains(body, `"duplicates":11`) || !strings.Contains(body, `"stored":0`) {
+		t.Fatalf("replay: %d %s", code, body)
+	}
+	if got := scalar[int64](t, st, `SELECT sum(count) FROM player_action_counts WHERE action = 'block_broken'`); got != 2 {
+		t.Errorf("after replay block_broken total = %d, want 2", got)
+	}
+
+	// New events in the same hour increment the existing bucket.
+	code, body = post(t, st, batch(world,
+		event("e20", "block_broken", "2026-12-10T02:59:59Z", alice, `{"block_code":"game:fern-eaglefern"}`),
+	))
+	if code != http.StatusOK {
+		t.Fatalf("third post: %d %s", code, body)
+	}
+	if got := scalar[int64](t, st, `SELECT count FROM player_action_counts WHERE subject = 'game:fern-eaglefern' AND bucket = '2026-12-10T02:00:00Z'`); got != 3 {
+		t.Errorf("fern count after increment = %d, want 3", got)
+	}
+
+	// A new playthrough is namespaced separately; same player, independent stats.
+	code, body = post(t, st, batch("world-jan-2027",
+		event("j1", "block_broken", "2027-01-01T10:00:00Z", alice, `{"block_code":"game:fern-eaglefern"}`),
+	))
+	if code != http.StatusOK {
+		t.Fatalf("new world post: %d %s", code, body)
+	}
+	if got := scalar[int64](t, st, `SELECT sum(count) FROM player_action_counts WHERE world_id = $1`, world); got != 4 {
+		t.Errorf("december total = %d, want 4 (unchanged by january)", got)
+	}
+	if got := scalar[int](t, st, `SELECT count(*) FROM world_players WHERE player_uid = '+aliceUID'`); got != 2 {
+		t.Errorf("alice should belong to 2 worlds, got %d", got)
+	}
+}
+
+func TestSnapshotsKeepLatestPerMinute(t *testing.T) {
+	st := openTestStore(t)
+	const world = "world-snapshots"
+	snap := func(id, at, health string) string {
+		return event(id, "player_snapshot", at, alice, `{"game_mode":"Survival","health":`+health+`,"max_health":15,"saturation":800}`)
+	}
+	mustPost := func(body string) {
+		t.Helper()
+		if code, resp := post(t, st, body); code != http.StatusOK {
+			t.Fatalf("post: %d %s", code, resp)
+		}
+	}
+
+	// The mod's 5s cadence, spread over batches as it would be.
+	mustPost(batch(world, snap("s1", "2026-12-10T03:00:05Z", "15"), snap("s2", "2026-12-10T03:00:10Z", "14")))
+	mustPost(batch(world, snap("s3", "2026-12-10T03:00:55Z", "9")))
+	// An older sample for the same minute arriving late must not overwrite the newer one.
+	mustPost(batch(world, snap("s4", "2026-12-10T03:00:30Z", "12")))
+	mustPost(batch(world, snap("s5", "2026-12-10T03:01:05Z", "8")))
+
+	if got := scalar[int](t, st, "SELECT count(*) FROM player_snapshots WHERE world_id = $1", world); got != 2 {
+		t.Fatalf("rows = %d, want 2 (one per minute)", got)
+	}
+	if got := scalar[float64](t, st, "SELECT health FROM player_snapshots WHERE world_id = $1 AND bucket = '2026-12-10T03:00:00Z'", world); got != 9 {
+		t.Errorf("03:00 health = %v, want 9 (the 03:00:55 sample)", got)
+	}
+	if got := scalar[string](t, st, "SELECT event_id FROM player_snapshots WHERE world_id = $1 AND bucket = '2026-12-10T03:00:00Z'", world); got != "s3" {
+		t.Errorf("03:00 kept event %q, want s3", got)
+	}
+	if got := scalar[float64](t, st, "SELECT health FROM player_snapshots WHERE world_id = $1 AND bucket = '2026-12-10T03:01:00Z'", world); got != 8 {
+		t.Errorf("03:01 health = %v, want 8", got)
+	}
+}
+
+func TestIngestRejectsBadEnvelope(t *testing.T) {
+	st := openTestStore(t)
+	for name, body := range map[string]string{
+		"not json":       `{"events": [`,
+		"wrong schema":   `{"schema_version":2,"server_id":"s","world_id":"w","events":[]}`,
+		"missing world":  `{"schema_version":1,"server_id":"s","events":[]}`,
+		"missing server": `{"schema_version":1,"world_id":"w","events":[]}`,
+	} {
+		// 400, not 500: the mod drops a 4xx batch instead of retrying it forever.
+		if code, resp := post(t, st, body); code != http.StatusBadRequest {
+			t.Errorf("%s: got %d %s, want 400", name, code, resp)
+		}
+	}
+}

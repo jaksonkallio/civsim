@@ -1,0 +1,115 @@
+// Command web is the Civilization Simulator backend. For now it only ingests the event batches
+// POSTed by the Vintage Story mod and stores them as stats in Postgres.
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
+
+	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+)
+
+// maxBatchBytes caps a request body. The mod's largest batch (10k events) is a few MB.
+const maxBatchBytes = 32 << 20
+
+type config struct {
+	DatabaseURL string
+	ListenAddr  string
+	// APIKey, when set, must arrive as "Authorization: Bearer <key>" (the mod's ApiKey setting).
+	APIKey string
+	Debug  bool
+}
+
+func loadConfig() (config, error) {
+	cfg := config{
+		DatabaseURL: os.Getenv("DATABASE_URL"),
+		ListenAddr:  os.Getenv("LISTEN_ADDR"),
+		APIKey:      os.Getenv("CIVSIM_API_KEY"),
+		Debug:       os.Getenv("DEBUG") != "",
+	}
+	if cfg.DatabaseURL == "" {
+		return cfg, errors.New("DATABASE_URL is required")
+	}
+	if cfg.ListenAddr == "" {
+		cfg.ListenAddr = ":8080"
+	}
+	return cfg, nil
+}
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+
+	level := slog.LevelInfo
+	if cfg.Debug {
+		level = slog.LevelDebug
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	slog.SetDefault(log)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	st, err := store.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	if err := st.Migrate(ctx); err != nil {
+		return err
+	}
+	log.Info("database ready")
+
+	e := echo.New()
+	e.Logger = log
+	e.Use(middleware.Recover())
+
+	e.GET("/healthz", func(c *echo.Context) error {
+		pingCtx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
+		defer cancel()
+		if err := st.Ping(pingCtx); err != nil {
+			return echo.NewHTTPError(http.StatusServiceUnavailable, "database unreachable")
+		}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	api := e.Group("/api/v1")
+	if cfg.APIKey != "" {
+		api.Use(middleware.KeyAuth(func(c *echo.Context, key string, _ middleware.ExtractorSource) (bool, error) {
+			return subtle.ConstantTimeCompare([]byte(key), []byte(cfg.APIKey)) == 1, nil
+		}))
+	} else {
+		log.Warn("CIVSIM_API_KEY is not set; the ingest endpoint accepts unauthenticated requests")
+	}
+	h := ingest.NewHandler(st, log)
+	api.POST("/events", h.PostEvents, middleware.BodyLimit(maxBatchBytes))
+
+	log.Info("listening", "addr", cfg.ListenAddr)
+	sc := echo.StartConfig{Address: cfg.ListenAddr, HideBanner: true, HidePort: true}
+	if err := sc.Start(ctx, e); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	log.Info("shut down")
+	return nil
+}
