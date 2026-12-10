@@ -59,12 +59,13 @@ const (
 )
 
 type Site struct {
-	store Store
-	hub   *live.Hub
-	log   *slog.Logger
-	loc   *time.Location
-	done  <-chan struct{}
-	now   func() time.Time
+	store  Store
+	hub    *live.Hub
+	trails *live.Trails // recent positions for the map; may be nil
+	log    *slog.Logger
+	loc    *time.Location
+	done   <-chan struct{}
+	now    func() time.Time
 
 	pages  map[string]*template.Template
 	assets map[string]string // static file name -> versioned URL
@@ -74,8 +75,8 @@ type Site struct {
 
 // New builds the site. done closes on server shutdown, ending open streams so graceful shutdown
 // doesn't wait on them. Times display in loc.
-func New(st Store, hub *live.Hub, log *slog.Logger, loc *time.Location, done <-chan struct{}) (*Site, error) {
-	s := &Site{store: st, hub: hub, log: log, loc: loc, done: done, now: time.Now, pages: map[string]*template.Template{}}
+func New(st Store, hub *live.Hub, trails *live.Trails, log *slog.Logger, loc *time.Location, done <-chan struct{}) (*Site, error) {
+	s := &Site{store: st, hub: hub, trails: trails, log: log, loc: loc, done: done, now: time.Now, pages: map[string]*template.Template{}}
 	if err := s.hashAssets(); err != nil {
 		return nil, err
 	}
@@ -91,10 +92,11 @@ func New(st Store, hub *live.Hub, log *slog.Logger, loc *time.Location, done <-c
 		"pct":          func(v float64) string { return fmt.Sprintf("%.1f%%", v) },
 		"worldURL":     worldURL,
 		"accoladesURL": func(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/accolades" },
+		"mapURL":       func(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/map" },
 		"icon":         lookupIcon,
 		"iconAuthors":  iconAuthors,
 	}
-	for _, page := range []string{"worlds.html", "players.html", "player.html", "accolades.html", "message.html"} {
+	for _, page := range []string{"worlds.html", "players.html", "player.html", "accolades.html", "map.html", "message.html"} {
 		t, err := template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+page)
 		if err != nil {
 			return nil, fmt.Errorf("parsing %s: %w", page, err)
@@ -146,6 +148,8 @@ func (s *Site) Register(e *echo.Echo) {
 	e.GET("/worlds/:worldID/live/players/:username", s.playerStream)
 	e.GET("/worlds/:worldID/accolades", s.accoladesPage)
 	e.GET("/worlds/:worldID/live/accolades", s.accoladesStream)
+	e.GET("/worlds/:worldID/map", s.mapPage)
+	e.GET("/worlds/:worldID/live/map", s.mapStream)
 }
 
 // layout is what every page passes to the layout template.
@@ -154,7 +158,7 @@ type layout struct {
 	World  *store.World  // the selected world, if any
 	Worlds []store.World // for the world switcher
 	Crumbs []crumb
-	// Section highlights a tab in the world navigation: "players" or "accolades".
+	// Section highlights a tab in the world navigation: "players", "accolades" or "map".
 	Section string
 }
 

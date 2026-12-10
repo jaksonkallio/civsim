@@ -497,3 +497,54 @@ a.accolade { cursor: pointer; }
 .accolade .icon { margin-right: 0.25em; }
 .accolade-head { display: flex; align-items: center; gap: 0.75rem; }
 .accolade-icon { color: var(--gold); font-size: 2.1rem; line-height: 1; display: inline-flex; }
+
+/* --- Realm map ---------------------------------------------------------------------------- */
+
+.map-frame {
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  background: var(--map-paper);
+}
+.realm-map { display: block; width: 100%; height: auto; }
+#map-live { margin-top: 1rem; }
+
+:root { --map-paper: #efe2c4; --map-ink: #4a3519; }
+@media (prefers-color-scheme: dark) { :root { --map-paper: #2b2318; --map-ink: #d8c79e; } }
+
+.map-paper { fill: var(--map-paper); }
+.map-grid { stroke: var(--map-ink); stroke-opacity: 0.1; stroke-width: 1; }
+.map-border { fill: none; stroke: var(--map-ink); stroke-opacity: 0.45; stroke-width: 1.5; }
+.map-compass path { fill: var(--map-ink); fill-opacity: 0.75; }
+.map-compass text, .map-scale text, .map-spawn text, .map-empty {
+  fill: var(--map-ink);
+  font-family: "Cinzel", "Iowan Old Style", Georgia, serif;
+}
+.map-compass text { font-size: 15px; font-weight: 700; }
+.map-scale line { stroke: var(--map-ink); stroke-width: 2; }
+.map-scale text { font-size: 13px; }
+.map-empty { font-size: 20px; font-style: italic; fill-opacity: 0.7; }
+.map-spawn circle { fill: none; stroke: var(--map-ink); stroke-width: 2; stroke-dasharray: 2 3; }
+.map-spawn text { font-size: 11px; fill-opacity: 0.7; }
+
+/* Dots glide to new positions: a live update keeps each dot (same id) and changes its
+   transform, which the transition animates, including when the whole map rescales. */
+.map-dot, .map-spawn { transition: transform 0.2s ease; }
+.map-dot circle { stroke: var(--map-paper); stroke-width: 2.5; }
+/* Players without a faction colour; a fill attribute (the faction's colour) wins otherwise. */
+.map-dot circle:not([fill]) { fill: var(--accent); }
+.map-dot text {
+  font: 600 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  fill: var(--map-ink);
+  paint-order: stroke;
+  stroke: var(--map-paper);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.map-dot:hover text { text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .map-dot, .map-spawn { transition: none; } }
+
+/* Trails: dotted (round dots from a near-zero dash), in the player's colour. */
+.map-trails line { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 7; fill: none; }
+.map-trails line:not([stroke]) { stroke: var(--accent); }

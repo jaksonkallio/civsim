@@ -41,6 +41,7 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 | Adventurers in a world by faction, live: one box per faction (1 to 3 per row by width), leader first, then officers, then members, with players in no faction under Wanderers | `/worlds/:worldID/players` |
 | One adventurer: stats, live vitals, vitals charts (1h/6h/24h), days-played heatmap, top blocks and creatures, deaths | `/worlds/:worldID/players/:username` |
 | Accolades, live: each title's current champion and runner-up | `/worlds/:worldID/accolades` |
+| Map, live: online overworld players as named dots in their faction's colour, on a view that fits them all at one scale (north up) and refits as they move | `/worlds/:worldID/map` |
 
 **Live updates.** Each page opens one stream (`/worlds/:worldID/live/players[/:username]`) with `data-init="@get(...)"`. When a batch is stored, the ingest handler tells an in-process hub (`internal/live`) which players changed. Each open stream then re-renders its live fragment from Postgres, and Datastar morphs it in by element id. A stream renders at most once a second, plus every 10s regardless, so a player who stops sending snapshots drops offline without any other activity.
 

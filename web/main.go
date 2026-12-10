@@ -105,11 +105,13 @@ func run() error {
 		log.Warn("CIVSIM_API_KEY is not set; the ingest endpoint accepts unauthenticated requests")
 	}
 	hub := live.NewHub()
-	h := ingest.NewHandler(st, hub, log)
+	// Five minutes of positions per player, in memory, for the trails on the realm map.
+	trails := live.NewTrails(5 * time.Minute)
+	h := ingest.NewHandler(st, hub, trails, log)
 	api.POST("/events", h.PostEvents, middleware.BodyLimit(maxBatchBytes))
 
 	// Times display in the server's local zone (override with TZ, e.g. TZ=America/Chicago).
-	ui, err := site.New(st, hub, log, time.Local, ctx.Done())
+	ui, err := site.New(st, hub, trails, log, time.Local, ctx.Done())
 	if err != nil {
 		return err
 	}

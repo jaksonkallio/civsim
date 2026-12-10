@@ -1,0 +1,82 @@
+{{define "content"}}
+<h1>Map <small>of {{.World.DisplayName}}</small></h1>
+
+{{/* Opens the live stream; the server patches #map-live as adventurers move. */}}
+<div data-init="@get('{{.LiveURL}}', {retry: 'always', retryMaxCount: 1000})"></div>
+{{template "map-live" .Live}}
+{{end}}
+
+{{define "map-live"}}
+<section id="map-live">
+  <p class="summary">
+    {{if .Online}}<span class="status online"><span class="dot" aria-hidden="true"></span>{{.Online}} abroad</span>
+    {{else}}<span class="status"><span class="dot" aria-hidden="true"></span>Nobody abroad</span>{{end}}
+    {{with .Map.Offworld}}<span class="muted">· {{.}} in another dimension</span>{{end}}
+  </p>
+  <div class="map-frame">
+    {{with .Map}}
+    <svg class="realm-map" viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="Map of the adventurers online">
+      <defs>
+        {{/* Paper: fine brown grain over the base tone, and darker edges. */}}
+        <filter id="map-grain" x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch" seed="3"/>
+          <feColorMatrix values="0 0 0 0 0.36  0 0 0 0 0.26  0 0 0 0 0.12  0 0 0 0.22 0"/>
+        </filter>
+        <radialGradient id="map-vignette" cx="50%" cy="50%" r="75%">
+          <stop offset="60%" stop-color="#5a3d1a" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#5a3d1a" stop-opacity="0.25"/>
+        </radialGradient>
+      </defs>
+      <rect class="map-paper" width="{{.W}}" height="{{.H}}"/>
+      <rect width="{{.W}}" height="{{.H}}" filter="url(#map-grain)"/>
+
+      {{range .GridX}}<line class="map-grid" x1="{{.Pos}}" x2="{{.Pos}}" y1="0" y2="{{$.Map.H}}"/>{{end}}
+      {{range .GridY}}<line class="map-grid" x1="0" x2="{{$.Map.W}}" y1="{{.Pos}}" y2="{{.Pos}}"/>{{end}}
+
+      <rect width="{{.W}}" height="{{.H}}" fill="url(#map-vignette)"/>
+      <rect class="map-border" x="8" y="8" width="{{.FrameW}}" height="{{.FrameH}}"/>
+
+      {{/* North is up: -Z in Vintage Story. */}}
+      <g class="map-compass" transform="translate({{.CompassX}} 54)" aria-hidden="true">
+        <path d="M0 -22 L7 4 L0 -2 L-7 4 Z"/>
+        <text y="22" text-anchor="middle">N</text>
+      </g>
+
+      {{if not .Empty}}
+      <g class="map-scale" transform="translate(34 {{.ScaleY}})">
+        <line x1="0" x2="{{.Scale.Length}}" y1="0" y2="0"/>
+        <line x1="0" x2="0" y1="-5" y2="5"/>
+        <line x1="{{.Scale.Length}}" x2="{{.Scale.Length}}" y1="-5" y2="5"/>
+        <text x="0" y="-10">{{.Scale.Label}}</text>
+      </g>
+      {{end}}
+
+      {{with .Spawn}}
+      <g class="map-spawn" style="transform: translate({{.X}}px, {{.Y}}px)">
+        <circle r="5"/>
+        <text y="18" text-anchor="middle">spawn</text>
+        <title>Spawn</title>
+      </g>
+      {{end}}
+
+      {{/* The last five minutes of each player's movement, fading with age, drawn under every dot. */}}
+      <g class="map-trails" aria-hidden="true">
+        {{range $d := .Dots}}{{range $d.Trail}}<line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}" stroke-opacity="{{.Opacity}}"{{with $d.Color}} stroke="{{.}}"{{end}}/>{{end}}{{end}}
+      </g>
+
+      {{range .Dots}}
+      <a class="map-dot" id="{{.ID}}" href="{{.URL}}" style="transform: translate({{.X}}px, {{.Y}}px)">
+        <circle r="7"{{with .Color}} fill="{{.}}"{{end}}/>
+        <text y="-13" text-anchor="middle">{{.Name}}</text>
+        <title>{{.Name}} · {{.Position}}</title>
+      </a>
+      {{end}}
+
+      {{if .Empty}}
+      <text class="map-empty" x="{{.MidX}}" y="{{.MidY}}" text-anchor="middle" dominant-baseline="middle">No adventurers are abroad right now.</text>
+      {{end}}
+    </svg>
+    {{end}}
+  </div>
+</section>
+{{end}}

@@ -308,6 +308,8 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 		v      vitals
 		pos    ingest.Position
 		joined time.Time
+		// heading (radians) drifts a little each tick, so players walk in curves the map can trail.
+		heading float64
 	}
 	online := map[string]*onlinePlayer{}
 	join := func(now time.Time) {
@@ -316,7 +318,7 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 			if _, ok := online[p.name]; ok {
 				continue
 			}
-			op := &onlinePlayer{p: p, v: vitals{health: 15, saturation: 1300}, joined: now,
+			op := &onlinePlayer{p: p, v: vitals{health: 15, saturation: 1300}, joined: now, heading: g.rng.Float64() * 2 * math.Pi,
 				pos: ingest.Position{X: 512000 + float64(g.rng.IntN(2000)), Y: 110, Z: 512000 + float64(g.rng.IntN(2000))}}
 			online[p.name] = op
 			g.emit(ingest.TypePlayerJoin, now, p, &op.pos, ingest.PlayerJoinData{Role: "suplayer"})
@@ -354,7 +356,13 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 		now := time.Now().UTC()
 		for _, op := range online {
 			op.v.step(g.rng)
-			op.pos.X += float64(g.rng.IntN(11) - 5)
+			// Walk 10-25 blocks along a slowly turning heading; now and then stand still.
+			op.heading += (g.rng.Float64() - 0.5) * 0.8
+			if g.rng.Float64() > 0.1 {
+				step := 10 + g.rng.Float64()*15
+				op.pos.X += math.Round(step * math.Cos(op.heading))
+				op.pos.Z += math.Round(step * math.Sin(op.heading))
+			}
 			g.emit(ingest.TypePlayerSnapshot, now, op.p, &op.pos, snapshotData(op.p.groups, op.v))
 			if g.rng.Float64() < 0.5 {
 				g.emit(ingest.TypeBlockBroken, now, op.p, &op.pos, ingest.BlockBrokenData{BlockCode: pick(g.rng, minedBlocks)})

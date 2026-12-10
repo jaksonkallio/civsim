@@ -25,6 +25,7 @@
     <nav class="world-nav" aria-label="Realm">
       <a href="{{worldURL .World.WorldID}}"{{if eq .Section "players"}} aria-current="page"{{end}}>Adventurers</a>
       <a href="{{accoladesURL .World.WorldID}}"{{if eq .Section "accolades"}} aria-current="page"{{end}}>Accolades</a>
+      <a href="{{mapURL .World.WorldID}}"{{if eq .Section "map"}} aria-current="page"{{end}}>Map</a>
     </nav>
     {{end}}
     {{template "content" .}}

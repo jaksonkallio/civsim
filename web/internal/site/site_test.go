@@ -13,6 +13,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
@@ -191,6 +192,7 @@ func newTestSite(t *testing.T) (*Site, *echo.Echo, *live.Hub, *fakeStore) {
 		players: []store.PlayerSummary{
 			{UID: "u1", Name: "Alice", FirstSeenAt: now.Add(-time.Hour), LastSeenAt: now, OnlineMinutes: 75,
 				LastSnapshotAt: ptr(now.Add(-5 * time.Second)), Health: ptr(12.0), MaxHealth: ptr(15.0), Saturation: ptr(900.0),
+				LastX: ptr(512100.0), LastZ: ptr(511900.0), LastDimension: ptr(0),
 				BlocksBroken: 1234, CreaturesKilled: 3},
 			{UID: "u2", Name: "Bob", FirstSeenAt: now.Add(-2 * time.Hour), LastSeenAt: now.Add(-90 * time.Minute), OnlineMinutes: 20,
 				LastSnapshotAt: ptr(now.Add(-90 * time.Minute)), Health: ptr(5.0), MaxHealth: ptr(15.0), Saturation: ptr(300.0)}, // offline, with last-known vitals
@@ -205,7 +207,7 @@ func newTestSite(t *testing.T) (*Site, *echo.Echo, *live.Hub, *fakeStore) {
 		{UID: "u2", Name: "Bob", FirstSeenAt: now.Add(-2 * time.Hour), BlocksBroken: 10, PvPKills: 1, MinutesPlayed: 20},
 	}
 	hub := live.NewHub()
-	s, err := New(fs, hub, slog.New(slog.DiscardHandler), time.UTC, make(chan struct{}))
+	s, err := New(fs, hub, nil, slog.New(slog.DiscardHandler), time.UTC, make(chan struct{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,6 +517,7 @@ func TestBreadcrumbs(t *testing.T) {
 	for path, want := range map[string]string{
 		"/worlds/w-jan/players":       "Realms / January 2027 / Adventurers",
 		"/worlds/w-jan/accolades":     "Realms / January 2027 / Accolades",
+		"/worlds/w-jan/map":           "Realms / January 2027 / Map",
 		"/worlds/w-jan/players/alice": "Realms / January 2027 / Adventurers / Alice",
 	} {
 		if got := crumbs(path); got != want {
@@ -578,5 +581,80 @@ func TestFormatNorthSouth(t *testing.T) {
 		if got := formatNorthSouth(tc.z, tc.spawn); got != tc.want {
 			t.Errorf("formatNorthSouth(%v) = %q, want %q", tc.z, got, tc.want)
 		}
+	}
+}
+
+func TestMapPage(t *testing.T) {
+	_, e, _, fs := newTestSite(t)
+	// Bob is offline but has a last position: he must not be plotted. Carol is online in another
+	// dimension: counted, not plotted.
+	fs.players[1].LastX, fs.players[1].LastZ, fs.players[1].LastDimension = ptr(0.0), ptr(0.0), ptr(0)
+	fs.players = append(fs.players, store.PlayerSummary{UID: "u3", Name: "Carol", FirstSeenAt: now, LastSeenAt: now,
+		LastSnapshotAt: ptr(now), LastX: ptr(1.0), LastZ: ptr(1.0), LastDimension: ptr(2)})
+
+	page := get(e, "/worlds/w-jan/map")
+	if page.Code != http.StatusOK {
+		t.Fatalf("map page: %d", page.Code)
+	}
+	body := page.Body.String()
+	for _, want := range []string{
+		`id="map-live"`, `data-init="@get('/worlds/w-jan/live/map'`, `class="realm-map"`,
+		`href="/worlds/w-jan/players/Alice"`, ">Alice</text>", "1 abroad", "1 in another dimension",
+		`fill="#9b2d20"`, // Alice's faction colour (the Iron Pact's gules)
+		`aria-current="page">Map</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("map page missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{">Bob</text>", ">Carol</text>", "ZgotmplZ"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("map page shouldn't contain %q", unwanted)
+		}
+	}
+
+	srv := httptest.NewServer(e)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/worlds/w-jan/live/map", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if first := <-readEvents(resp); !strings.Contains(first, `id="map-live"`) || !strings.Contains(first, "Alice") {
+		t.Errorf("map stream's first event:\n%s", first)
+	}
+}
+
+// With trails recorded, the map draws Alice's recent movement under her dot.
+func TestMapTrails(t *testing.T) {
+	_, _, hub, fs := newTestSite(t)
+	trails := live.NewTrails(5 * time.Minute)
+	s, err := New(fs, hub, trails, slog.New(slog.DiscardHandler), time.UTC, make(chan struct{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := echo.New()
+	s.Register(e)
+
+	// Trails prunes by the real clock, so this test runs on it too rather than the fixed `now`.
+	real := time.Now()
+	s.now = func() time.Time { return real }
+	trails.RecordTrail("w-jan", []ingest.TrailPoint{
+		{PlayerUID: "u1", X: 512060, Z: 511900, At: real.Add(-20 * time.Second)},
+		{PlayerUID: "u1", X: 512080, Z: 511900, At: real.Add(-15 * time.Second)},
+		{PlayerUID: "u1", X: 512100, Z: 511900, At: real.Add(-10 * time.Second)},
+	})
+	// Keep Alice online by the render clock.
+	fs.players[0].LastSnapshotAt = ptr(real.Add(-5 * time.Second))
+
+	body := get(e, "/worlds/w-jan/map").Body.String()
+	if n := strings.Count(body, `<line x1=`); n < 2 {
+		t.Errorf("want 2 trail segments drawn, found %d line elements", n)
+	}
+	if !strings.Contains(body, `stroke="#9b2d20"`) {
+		t.Error("trail should be drawn in Alice's faction colour")
 	}
 }

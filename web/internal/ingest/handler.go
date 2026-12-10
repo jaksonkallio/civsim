@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/labstack/echo/v5"
 )
@@ -29,14 +30,30 @@ type Notifier interface {
 	PlayersChanged(worldID string, playerUIDs []string)
 }
 
+// TrailPoint is a player position taken from a snapshot, for recent-movement trails. Its own
+// type rather than the wire format, per the rule that wire types stay on the wire.
+type TrailPoint struct {
+	PlayerUID string
+	X, Z      float64
+	Dimension int
+	At        time.Time
+}
+
+// TrailRecorder keeps recent positions at full snapshot resolution (the database keeps one per
+// minute). Implemented by live.Trails.
+type TrailRecorder interface {
+	RecordTrail(worldID string, points []TrailPoint)
+}
+
 type Handler struct {
 	ing    Ingester
-	notify Notifier // may be nil
+	notify Notifier      // may be nil
+	trail  TrailRecorder // may be nil
 	log    *slog.Logger
 }
 
-func NewHandler(ing Ingester, notify Notifier, log *slog.Logger) *Handler {
-	return &Handler{ing: ing, notify: notify, log: log}
+func NewHandler(ing Ingester, notify Notifier, trail TrailRecorder, log *slog.Logger) *Handler {
+	return &Handler{ing: ing, notify: notify, trail: trail, log: log}
 }
 
 // PostEvents handles POST /api/v1/events.
@@ -66,6 +83,11 @@ func (h *Handler) PostEvents(c *echo.Context) error {
 		"received", res.Received, "stored", res.Stored, "duplicates", res.Duplicates)
 
 	// Only after the commit, so anything a live view re-reads already includes this batch.
+	if h.trail != nil && res.Stored > 0 {
+		if points := trailPoints(b.Events); len(points) > 0 {
+			h.trail.RecordTrail(b.WorldID, points)
+		}
+	}
 	if h.notify != nil && res.Stored > 0 {
 		h.notify.PlayersChanged(b.WorldID, changedPlayers(b.Events))
 	}
@@ -96,4 +118,19 @@ func changedPlayers(events []Event) []string {
 		}
 	}
 	return uids
+}
+
+// trailPoints extracts positions from the batch's snapshots, in event order.
+func trailPoints(events []Event) []TrailPoint {
+	var points []TrailPoint
+	for i := range events {
+		e := &events[i]
+		if e.Type != TypePlayerSnapshot || e.Player == nil || e.Position == nil {
+			continue
+		}
+		points = append(points, TrailPoint{
+			PlayerUID: e.Player.UID, X: e.Position.X, Z: e.Position.Z, Dimension: e.Position.Dimension, At: e.OccurredAt,
+		})
+	}
+	return points
 }

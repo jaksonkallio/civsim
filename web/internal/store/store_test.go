@@ -62,7 +62,7 @@ func openTestStore(t *testing.T) *Store {
 func post(t *testing.T, st *Store, body string) (int, string) {
 	t.Helper()
 	e := echo.New()
-	h := ingest.NewHandler(st, nil, slog.New(slog.DiscardHandler))
+	h := ingest.NewHandler(st, nil, nil, slog.New(slog.DiscardHandler))
 	e.POST("/api/v1/events", h.PostEvents)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -535,6 +535,12 @@ func TestAccoladeMetricsNewer(t *testing.T) {
 	}
 	if m.HighestY == nil || *m.HighestY != 205 || m.MessagesSent != 2 || m.Deaths != 1 {
 		t.Errorf("highest=%v messages=%d deaths=%d", m.HighestY, m.MessagesSent, m.Deaths)
+	}
+	// The current membership carries when it began (first seen in the 07:01 snapshot), for the
+	// map's longest-membership tie-break.
+	if ms, err := st.ListGroupMembers(ctx, world); err != nil || len(ms) != 1 || ms[0].JoinedAt == nil ||
+		!ms[0].JoinedAt.Equal(time.Date(2026, 12, 10, 7, 1, 5, 0, time.UTC)) {
+		t.Errorf("ListGroupMembers = %+v, %v; want Traders joined at 07:01:05", ms, err)
 	}
 	if got := scalar[int](t, st, "SELECT count(*) FROM player_group_members WHERE world_id = $1", world); got != 1 {
 		t.Errorf("current memberships = %d, want 1 (history is separate)", got)

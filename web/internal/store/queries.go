@@ -92,6 +92,10 @@ type PlayerSummary struct {
 	MaxHealth  *float64
 	Saturation *float64
 
+	// Latest position (absolute world coordinates), from the latest snapshot.
+	LastX, LastZ  *float64
+	LastDimension *int
+
 	BlocksBroken    int64
 	BlocksPlaced    int64
 	CreaturesKilled int64
@@ -106,6 +110,7 @@ SELECT wp.player_uid, p.name, wp.first_seen_at, wp.last_seen_at,
 	(SELECT max(occurred_at) FROM player_joins j WHERE j.world_id = wp.world_id AND j.player_uid = wp.player_uid),
 	(SELECT max(occurred_at) FROM player_leaves l WHERE l.world_id = wp.world_id AND l.player_uid = wp.player_uid),
 	coalesce(latest.game_mode, ''), latest.health, latest.max_health, latest.saturation,
+	latest.x, latest.z, latest.dimension,
 	coalesce(c.broken, 0), coalesce(c.placed, 0), coalesce(c.killed, 0), coalesce(c.chat, 0),
 	(SELECT count(*) FROM player_deaths d WHERE d.world_id = wp.world_id AND d.player_uid = wp.player_uid),
 	(SELECT count(*) FROM player_deaths d WHERE d.world_id = wp.world_id AND d.killer_player_uid = wp.player_uid)
@@ -116,7 +121,7 @@ CROSS JOIN LATERAL (
 	FROM player_snapshots s WHERE s.world_id = wp.world_id AND s.player_uid = wp.player_uid
 ) snap
 LEFT JOIN LATERAL (
-	SELECT game_mode, health, max_health, saturation
+	SELECT game_mode, health, max_health, saturation, x, z, dimension
 	FROM player_snapshots s WHERE s.world_id = wp.world_id AND s.player_uid = wp.player_uid
 	ORDER BY bucket DESC LIMIT 1
 ) latest ON true
@@ -133,7 +138,7 @@ func scanPlayerSummary(row pgx.Row) (PlayerSummary, error) {
 	var p PlayerSummary
 	err := row.Scan(&p.UID, &p.Name, &p.FirstSeenAt, &p.LastSeenAt,
 		&p.OnlineMinutes, &p.LastSnapshotAt, &p.LastJoinAt, &p.LastLeaveAt,
-		&p.GameMode, &p.Health, &p.MaxHealth, &p.Saturation,
+		&p.GameMode, &p.Health, &p.MaxHealth, &p.Saturation, &p.LastX, &p.LastZ, &p.LastDimension,
 		&p.BlocksBroken, &p.BlocksPlaced, &p.CreaturesKilled, &p.ChatMessages, &p.Deaths, &p.PvPKills)
 	return p, err
 }
@@ -264,14 +269,20 @@ type GroupMember struct {
 
 	// The group's heraldry (palette and crest names, and a motto); empty when unset.
 	PrimaryColor, SecondaryColor, Crest, Motto string
+
+	// JoinedAt is when this membership was first seen (from player_group_history); nil if the
+	// history doesn't have it.
+	JoinedAt *time.Time
 }
 
 // ListGroupMembers returns every current group membership in the world.
 func (s *Store) ListGroupMembers(ctx context.Context, worldID string) ([]GroupMember, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT m.group_uid, g.name, m.player_uid, m.level,
-			coalesce(g.primary_color, ''), coalesce(g.secondary_color, ''), coalesce(g.crest, ''), coalesce(g.motto, '')
+			coalesce(g.primary_color, ''), coalesce(g.secondary_color, ''), coalesce(g.crest, ''), coalesce(g.motto, ''),
+			h.first_seen_at
 		FROM player_group_members m JOIN player_groups g USING (world_id, group_uid)
+		LEFT JOIN player_group_history h USING (world_id, group_uid, player_uid)
 		WHERE m.world_id = $1
 		ORDER BY g.name, m.group_uid, m.player_uid`, worldID)
 	if err != nil {
@@ -279,7 +290,7 @@ func (s *Store) ListGroupMembers(ctx context.Context, worldID string) ([]GroupMe
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (GroupMember, error) {
 		var m GroupMember
-		err := r.Scan(&m.GroupUID, &m.GroupName, &m.PlayerUID, &m.Level, &m.PrimaryColor, &m.SecondaryColor, &m.Crest, &m.Motto)
+		err := r.Scan(&m.GroupUID, &m.GroupName, &m.PlayerUID, &m.Level, &m.PrimaryColor, &m.SecondaryColor, &m.Crest, &m.Motto, &m.JoinedAt)
 		return m, err
 	})
 }
