@@ -249,3 +249,32 @@ func (s *Store) PlayerRecentDeaths(ctx context.Context, worldID, playerUID strin
 		return d, err
 	})
 }
+
+// GroupMember is one player's membership in one group (a faction on the site).
+type GroupMember struct {
+	GroupUID  int
+	GroupName string
+	PlayerUID string
+	Level     string // "owner" (leader), "op" (officer) or "member"
+
+	// The group's heraldry (palette and crest names, and a motto); empty when unset.
+	PrimaryColor, SecondaryColor, Crest, Motto string
+}
+
+// ListGroupMembers returns every current group membership in the world.
+func (s *Store) ListGroupMembers(ctx context.Context, worldID string) ([]GroupMember, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.group_uid, g.name, m.player_uid, m.level,
+			coalesce(g.primary_color, ''), coalesce(g.secondary_color, ''), coalesce(g.crest, ''), coalesce(g.motto, '')
+		FROM player_group_members m JOIN player_groups g USING (world_id, group_uid)
+		WHERE m.world_id = $1
+		ORDER BY g.name, m.group_uid, m.player_uid`, worldID)
+	if err != nil {
+		return nil, fmt.Errorf("listing group members: %w", err)
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (GroupMember, error) {
+		var m GroupMember
+		err := r.Scan(&m.GroupUID, &m.GroupName, &m.PlayerUID, &m.Level, &m.PrimaryColor, &m.SecondaryColor, &m.Crest, &m.Motto)
+		return m, err
+	})
+}

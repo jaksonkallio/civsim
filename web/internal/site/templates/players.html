@@ -12,40 +12,59 @@
   <p class="summary">
     {{if .Online}}<span class="status online"><span class="dot" aria-hidden="true"></span>{{.Online}} online</span>
     {{else}}<span class="status"><span class="dot" aria-hidden="true"></span>None online</span>{{end}}
-    <span class="muted">· {{len .Players}} adventurer{{if ne (len .Players) 1}}s{{end}} in all</span>
+    <span class="muted">· {{.Total}} adventurer{{if ne .Total 1}}s{{end}} in all</span>
   </p>
-  {{if .Players}}
-  <div class="table-wrap">
-    <table class="roster">
-      <thead>
-        <tr>
-          <th scope="col">Adventurer</th>
-          <th scope="col">Vitals</th>
-          <th scope="col" class="num">Time played</th>
-          <th scope="col" class="num">Blocks broken</th>
-          <th scope="col" class="num">Blocks placed</th>
-          <th scope="col" class="num">Creatures slain</th>
-          <th scope="col" class="num">Deaths</th>
-          <th scope="col" class="num">Players slain</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range .Players}}
-        <tr{{if .Online}} class="is-online"{{end}}>
-          <th scope="row"><a class="name" href="{{.URL}}">{{.Name}}</a>{{template "status" .}}</th>
-          <td>{{template "vitals" .}}</td>
-          <td class="num">{{.PlayTime}}</td>
-          <td class="num">{{count .BlocksBroken}}</td>
-          <td class="num">{{count .BlocksPlaced}}</td>
-          <td class="num">{{count .CreaturesKilled}}</td>
-          <td class="num">{{count .Deaths}}</td>
-          <td class="num">{{count .PvPKills}}</td>
-        </tr>
+  {{if .Factions}}
+  <div class="factions">
+    {{range .Factions}}
+    <section class="faction{{if .Heraldry.Field}} styled{{end}}"{{with .Heraldry.Style}} style="{{.}}"{{end}}>
+      <header class="faction-head">
+        <h2>{{template "shield" .Heraldry}}{{.Name}}</h2>
+        <span class="muted small">{{if .Online}}<span class="online-count">{{.Online}}</span> of {{end}}{{len .Members}}{{if .Online}} online{{else}} member{{if ne (len .Members) 1}}s{{end}}{{end}}</span>
+      </header>
+      {{with .Heraldry.Motto}}<p class="motto">“{{.}}”</p>{{end}}
+      <ul class="members">
+        {{range .Members}}
+        <li class="member{{if .Online}} is-online{{end}}">
+          <div class="who">
+            <a class="name" href="{{.URL}}">{{.Name}}</a>{{template "rank" .Level}}
+            {{template "status" .}}
+          </div>
+          {{template "vitals" .}}
+          <span class="num playtime" title="Time played: {{.PlayTime}}">{{.PlayHours}}</span>
+        </li>
         {{end}}
-      </tbody>
-    </table>
+      </ul>
+    </section>
+    {{end}}
   </div>
-  {{else}}
+  {{end}}
+
+  {{/* Players in no faction: loose tiles under a divider, so they don't read as a faction. */}}
+  {{with .Wanderers}}{{if .Players}}
+  <section class="wanderers">
+    <header class="wanderers-head">
+      <h2>Wanderers</h2>
+      <p class="muted small">Sworn to no faction{{if .Online}} · <span class="online-count">{{.Online}}</span> of {{len .Players}} online{{end}}</p>
+    </header>
+    <ul class="wanderer-tiles">
+      {{range .Players}}
+      <li class="wanderer{{if .Online}} is-online{{end}}">
+        <div class="wanderer-top">
+          <a class="name" href="{{.URL}}">{{.Name}}</a>
+          <span class="wanderer-stats">
+            {{template "vitals" .}}
+            <span class="num playtime" title="Time played: {{.PlayTime}}">{{.PlayHours}}</span>
+          </span>
+        </div>
+        {{template "status" .}}
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}{{end}}
+
+  {{if not .Total}}
   <p class="empty">No adventurers have set foot in this realm yet.</p>
   {{end}}
 </section>

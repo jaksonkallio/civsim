@@ -1,3 +1,4 @@
+using CivSim.Factions;
 using CivSim.Transport;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
@@ -18,16 +19,18 @@ public sealed class EventHooks
     private readonly CivSimConfig _config;
     private readonly EventSink _sink;
     private readonly HashSet<string> _disabled;
+    private readonly FactionStyleStore _styles;
 
     /// <summary>Player UID -> when their current session started (real time).</summary>
     private readonly Dictionary<string, DateTime> _sessionStart = new();
 
-    public EventHooks(ICoreServerAPI api, CivSimConfig config, EventSink sink)
+    public EventHooks(ICoreServerAPI api, CivSimConfig config, EventSink sink, FactionStyleStore styles)
     {
         _api = api;
         _config = config;
         _sink = sink;
         _disabled = new HashSet<string>(config.DisabledEvents, StringComparer.OrdinalIgnoreCase);
+        _styles = styles;
     }
 
     public void Register()
@@ -175,8 +178,39 @@ public sealed class EventHooks
                 ["health"] = health?.GetFloat("currenthealth"),
                 ["max_health"] = health?.GetFloat("maxhealth"),
                 ["saturation"] = hunger?.GetFloat("currentsaturation"),
+                ["groups"] = DescribeGroups(sp),
             });
         }
+    }
+
+    /// <summary>
+    /// The player's current group memberships. Sent with every snapshot rather than tracked
+    /// through join/leave events: the backend just mirrors the latest list, so a missed event
+    /// can't leave it wrong.
+    /// </summary>
+    private List<object> DescribeGroups(IServerPlayer player)
+    {
+        var groups = new List<object>();
+        foreach (var m in player.Groups ?? Array.Empty<PlayerGroupMembership>())
+        {
+            if (m == null || m.Level == EnumPlayerGroupMemberShip.None) continue;
+            // The membership's own name is a cached copy; the registry has the current one.
+            var name = _api.Groups.PlayerGroupsById.TryGetValue(m.GroupUid, out var g) && g != null ? g.Name : m.GroupName;
+            // Heraldry rides along with membership so the site mirrors it like the name: no separate
+            // event to miss. Unset fields are null and left out of the JSON.
+            var style = _styles.Get(m.GroupUid);
+            groups.Add(new
+            {
+                uid = m.GroupUid,
+                name,
+                level = m.Level.ToString().ToLowerInvariant(),
+                primary_color = style?.Primary,
+                secondary_color = style?.Secondary,
+                crest = style?.Crest,
+                motto = style?.Motto,
+            });
+        }
+        return groups;
     }
 
     // ---- Helpers ----------------------------------------------------------------------------

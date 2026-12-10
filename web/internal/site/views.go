@@ -2,12 +2,14 @@ package site
 
 import (
 	"fmt"
+	"html/template"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jaksonkallio/civilization-simulator/web/internal/factions"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
 
@@ -39,10 +41,11 @@ func isOnline(p store.PlayerSummary, now time.Time) bool {
 // playerView is a player summary prepared for display.
 type playerView struct {
 	store.PlayerSummary
-	Online   bool
-	URL      string
-	PlayTime string
-	LastSeen string // relative, e.g. "3h ago"
+	Online    bool
+	URL       string
+	PlayTime  string // hours and minutes, for a single player's detail
+	PlayHours string // whole hours, for comparing players in a list
+	LastSeen  string // relative, e.g. "3h ago"
 
 	HealthPct  float64
 	HealthText string
@@ -59,6 +62,7 @@ func newPlayerView(worldID string, p store.PlayerSummary, now time.Time) playerV
 		Online:        isOnline(p, now),
 		URL:           playerURL(worldID, p.Name),
 		PlayTime:      formatMinutes(p.OnlineMinutes),
+		PlayHours:     formatHours(p.OnlineMinutes),
 		LastSeen:      formatAgo(p.LastSeenAt, now),
 	}
 	if p.Health != nil && p.MaxHealth != nil && *p.MaxHealth > 0 {
@@ -72,10 +76,99 @@ func newPlayerView(worldID string, p store.PlayerSummary, now time.Time) playerV
 	return v
 }
 
-// sortPlayers puts online players first, then the most played, then by name.
-func sortPlayers(ps []playerView) {
-	sort.SliceStable(ps, func(i, j int) bool {
-		a, b := ps[i], ps[j]
+// factionView is one box on the players page: a Vintage Story player group and its members.
+type factionView struct {
+	Name     string
+	Heraldry heraldryView
+	Members  []memberView
+	Online   int
+}
+
+// wanderersView is the players in no faction. They are deliberately not a faction: the page
+// shows them as loose tiles below the faction boxes.
+type wanderersView struct {
+	Players []memberView
+	Online  int
+}
+
+// memberView is a player as listed inside a faction.
+type memberView struct {
+	playerView
+	Level string // "owner" (leader), "op" (officer), "member", or "" for wanderers
+}
+
+// levelRank orders membership levels: the leader first, then officers, then members.
+func levelRank(level string) int {
+	switch level {
+	case "owner":
+		return 0
+	case "op":
+		return 1
+	default:
+		return 2
+	}
+}
+
+// buildFactions groups players by group membership. A player in several groups appears in each;
+// players in none are returned separately as wanderers. Factions with the most players online
+// come first, then the largest.
+func buildFactions(players []playerView, members []store.GroupMember) ([]factionView, wanderersView) {
+	byUID := make(map[string]playerView, len(players))
+	for _, p := range players {
+		byUID[p.UID] = p
+	}
+
+	var factions []factionView
+	index := map[int]int{} // group uid -> position in factions
+	inGroup := map[string]bool{}
+	for _, m := range members {
+		p, ok := byUID[m.PlayerUID]
+		if !ok {
+			continue
+		}
+		i, ok := index[m.GroupUID]
+		if !ok {
+			i = len(factions)
+			index[m.GroupUID] = i
+			factions = append(factions, factionView{Name: m.GroupName, Heraldry: resolveHeraldry(m)})
+		}
+		factions[i].Members = append(factions[i].Members, memberView{playerView: p, Level: m.Level})
+		inGroup[m.PlayerUID] = true
+	}
+	for i := range factions {
+		sortMembers(factions[i].Members)
+		factions[i].Online = countOnline(factions[i].Members)
+	}
+	sort.SliceStable(factions, func(i, j int) bool {
+		a, b := factions[i], factions[j]
+		if a.Online != b.Online {
+			return a.Online > b.Online
+		}
+		if len(a.Members) != len(b.Members) {
+			return len(a.Members) > len(b.Members)
+		}
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	})
+
+	var w wanderersView
+	for _, p := range players {
+		if !inGroup[p.UID] {
+			w.Players = append(w.Players, memberView{playerView: p})
+		}
+	}
+	sortMembers(w.Players)
+	w.Online = countOnline(w.Players)
+	return factions, w
+}
+
+// sortMembers puts the leader first, then officers, then members; within each, online players
+// first, then the most played, then by name.
+func sortMembers(ms []memberView) {
+	sort.SliceStable(ms, func(i, j int) bool {
+		a, b := ms[i], ms[j]
+		if ra, rb := levelRank(a.Level), levelRank(b.Level); ra != rb {
+			return ra < rb
+		}
 		if a.Online != b.Online {
 			return a.Online
 		}
@@ -84,6 +177,16 @@ func sortPlayers(ps []playerView) {
 		}
 		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
 	})
+}
+
+func countOnline(ms []memberView) int {
+	n := 0
+	for _, m := range ms {
+		if m.Online {
+			n++
+		}
+	}
+	return n
 }
 
 func worldURL(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/players" }
@@ -100,6 +203,13 @@ func streamURL(parts ...string) string {
 		escaped[i] = strings.ReplaceAll(url.PathEscape(p), "'", "%27")
 	}
 	return "/" + strings.Join(escaped, "/")
+}
+
+// formatHours renders a play time in whole hours, truncated rather than rounded so a time is
+// never overstated: 59 minutes is "0h", 1,439 is "23h", 3,120 is "52h". Lists use it so play
+// times compare at a glance in one unit; formatMinutes is for a single player's detail.
+func formatHours(minutes int) string {
+	return formatCount(int64(minutes/60)) + "h"
 }
 
 // formatMinutes renders a play time: "45m", "3h 12m", "2d 4h".
@@ -205,4 +315,48 @@ func clampPct(v float64) float64 {
 // trimFloat formats with at most one decimal, dropping a trailing ".0".
 func trimFloat(v float64) string {
 	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0")
+}
+
+// heraldryView is a faction's heraldry resolved for display. Players choose palette and crest
+// names in game; unknown names (a newer mod, a retired colour) are dropped here.
+type heraldryView struct {
+	Field  string // primary colour hex; empty when the faction has no colours
+	Charge string // secondary colour hex
+	Glyph  string // crest symbol, with a text-presentation selector
+	Motto  string
+}
+
+// resolveHeraldry looks up a group's heraldry. Colours only count as a pair, as they're set.
+func resolveHeraldry(m store.GroupMember) heraldryView {
+	var h heraldryView
+	p, ok1 := factions.LookupColor(m.PrimaryColor)
+	s, ok2 := factions.LookupColor(m.SecondaryColor)
+	if ok1 && ok2 {
+		h.Field, h.Charge = p.Hex, s.Hex
+	}
+	if c, ok := factions.LookupCrest(m.Crest); ok {
+		// U+FE0E asks for the plain text glyph; without it some fonts draw ⚓ or ☀ as a
+		// colour emoji, which would ignore the faction's charge colour.
+		h.Glyph = c.Glyph + "︎"
+	}
+	h.Motto = m.Motto
+	return h
+}
+
+// HasShield reports whether there's anything to draw on a shield.
+func (h heraldryView) HasShield() bool { return h.Field != "" || h.Glyph != "" }
+
+// Style sets the faction's colours as CSS custom properties. Safe to mark as CSS: the values can
+// only be palette hexes, which the factions package validates as exactly #rrggbb.
+func (h heraldryView) Style() template.CSS {
+	if h.Field == "" {
+		return ""
+	}
+	return template.CSS("--faction-field: " + h.Field + "; --faction-charge: " + h.Charge)
+}
+
+// factionRole is one of a player's memberships, for their own page.
+type factionRole struct {
+	store.GroupMember
+	Heraldry heraldryView
 }

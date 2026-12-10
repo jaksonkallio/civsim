@@ -130,3 +130,25 @@ func TestBuildSkipsUnusableEvents(t *testing.T) {
 		t.Errorf("want 3 distinct skip reasons, got %v", p.Skipped)
 	}
 }
+
+func TestBuildKeepsLatestGroupState(t *testing.T) {
+	groups := func(gs ...SnapshotGroup) *[]SnapshotGroup { return &gs }
+	minute := t0.Truncate(time.Minute)
+	p := Build([]Event{
+		ev("1", TypePlayerSnapshot, minute.Add(5*time.Second), alice, PlayerSnapshotData{Groups: groups(SnapshotGroup{UID: 1, Name: "Old", Level: "member"})}),
+		ev("2", TypePlayerSnapshot, minute.Add(10*time.Second), alice, PlayerSnapshotData{Groups: groups(
+			SnapshotGroup{UID: 2, Name: "Iron Pact", Level: "owner"},
+			SnapshotGroup{UID: 2, Name: "Iron Pact", Level: "owner"}, // duplicate
+			SnapshotGroup{UID: 3, Name: "Pending", Level: "none"},    // not a membership
+		)}),
+		ev("3", TypePlayerSnapshot, minute.Add(7*time.Second), alice, PlayerSnapshotData{Groups: groups()}), // older, out of order
+		ev("4", TypePlayerSnapshot, minute.Add(5*time.Second), bob, PlayerSnapshotData{}),                   // no groups field
+	})
+	got, ok := p.Groups["uid-alice"]
+	if !ok || len(got.Groups) != 1 || got.Groups[0].GroupUID != 2 || got.Groups[0].Level != "owner" {
+		t.Errorf("alice groups = %+v", got)
+	}
+	if _, ok := p.Groups["uid-bob"]; ok {
+		t.Error("a snapshot without a groups field must not set group state")
+	}
+}

@@ -12,18 +12,28 @@
 </details>
 {{end}}
 
+{{/* A faction's shield: the crest (the charge) in the secondary colour on a field of the primary.
+     With colours but no crest, the shield is parted diagonally in the two. Takes a heraldryView. */}}
+{{define "shield"}}{{if .HasShield}}<span class="shield{{if not .Glyph}} parted{{end}}"{{with .Style}} style="{{.}}"{{end}} aria-hidden="true">{{.Glyph}}</span>{{end}}{{end}}
+
+{{/* A faction rank marker: a crown for the group's leader, a star for its officers. */}}
+{{define "rank"}}{{if eq . "owner"}} <span class="rank leader" title="Faction leader">♛</span>{{else if eq . "op"}} <span class="rank officer" title="Officer">✦</span>{{end}}{{end}}
+
 {{define "status"}}
 {{if .Online}}<span class="status online"><span class="dot" aria-hidden="true"></span>Online</span>
 {{else}}<span class="status"><span class="dot" aria-hidden="true"></span>Seen {{.LastSeen}}</span>{{end}}
 {{end}}
 
-{{/* Compact health and satiety bars, for table rows. Dimmed when the player is offline. */}}
+{{/* Compact health and satiety for player lists: two small squares that fill from the bottom.
+     Exact values are in the tooltip. Only shown while the player is online: last-known vitals of
+     someone offline are noise in a list. The empty span keeps the row's layout the same. */}}
 {{define "vitals"}}
-<div class="vitals{{if not .Online}} stale{{end}}">
-  {{if .HealthText}}<div class="bar health" title="Health {{.HealthText}}"><span style="width: {{pct .HealthPct}}"></span></div>{{end}}
-  {{if .SatText}}<div class="bar satiety" title="Satiety {{.SatText}}"><span style="width: {{pct .SatPct}}"></span></div>{{end}}
-  {{if not (or .HealthText .SatText)}}<span class="muted">—</span>{{end}}
-</div>
+{{if .Online}}
+<span class="vitals">
+  {{if .HealthText}}<span class="gauge health" role="img" title="Health {{.HealthText}}" aria-label="Health {{.HealthText}}"><span style="height: {{pct .HealthPct}}"></span></span>{{end}}
+  {{if .SatText}}<span class="gauge satiety" role="img" title="Satiety {{.SatText}}" aria-label="Satiety {{.SatText}}"><span style="height: {{pct .SatPct}}"></span></span>{{end}}
+</span>
+{{else}}<span class="vitals" aria-hidden="true"></span>{{end}}
 {{end}}
 
 {{define "line-chart"}}

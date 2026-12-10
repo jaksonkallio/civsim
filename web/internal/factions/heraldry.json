@@ -1,0 +1,58 @@
+{
+  "_comment": "The heraldry players may choose for their factions in game: colours (/faction colors) and crests (/faction crest). The mod embeds this file to validate names and list them; the site embeds it to render them. Choices are stored by name, so a hex or glyph here can be retuned without touching saves. Keep every colour a mid-tone that reads on both the parchment and dark themes, and every glyph one that common fonts draw as a plain text symbol.",
+  "colors": [
+    { "name": "gules",     "label": "Gules",     "group": "Reds",            "hex": "#9b2d20" },
+    { "name": "crimson",   "label": "Crimson",   "group": "Reds",            "hex": "#a3243b" },
+    { "name": "vermilion", "label": "Vermilion", "group": "Reds",            "hex": "#c8452b" },
+    { "name": "madder",    "label": "Madder",    "group": "Reds",            "hex": "#b5553c" },
+    { "name": "rust",      "label": "Rust",      "group": "Reds",            "hex": "#9a4a24" },
+    { "name": "wine",      "label": "Wine",      "group": "Reds",            "hex": "#6e2639" },
+
+    { "name": "or",        "label": "Or",        "group": "Golds & ochres",  "hex": "#b8902f" },
+    { "name": "saffron",   "label": "Saffron",   "group": "Golds & ochres",  "hex": "#d29a1f" },
+    { "name": "amber",     "label": "Amber",     "group": "Golds & ochres",  "hex": "#c47a1c" },
+    { "name": "ochre",     "label": "Ochre",     "group": "Golds & ochres",  "hex": "#a8792e" },
+
+    { "name": "vert",      "label": "Vert",      "group": "Greens",          "hex": "#3d7a36" },
+    { "name": "forest",    "label": "Forest",    "group": "Greens",          "hex": "#2f5a3a" },
+    { "name": "moss",      "label": "Moss",      "group": "Greens",          "hex": "#5f7a3a" },
+    { "name": "sage",      "label": "Sage",      "group": "Greens",          "hex": "#7e8f6a" },
+    { "name": "verdigris", "label": "Verdigris", "group": "Greens",          "hex": "#3f8a7c" },
+
+    { "name": "azure",     "label": "Azure",     "group": "Blues",           "hex": "#2f5f9e" },
+    { "name": "woad",      "label": "Woad",      "group": "Blues",           "hex": "#3c5a8a" },
+    { "name": "cobalt",    "label": "Cobalt",    "group": "Blues",           "hex": "#24418a" },
+    { "name": "sky",       "label": "Sky",       "group": "Blues",           "hex": "#5d8fb8" },
+    { "name": "teal",      "label": "Teal",      "group": "Blues",           "hex": "#2f7380" },
+
+    { "name": "purpure",   "label": "Purpure",   "group": "Purples",         "hex": "#6b3f7f" },
+    { "name": "plum",      "label": "Plum",      "group": "Purples",         "hex": "#6a3550" },
+    { "name": "heather",   "label": "Heather",   "group": "Purples",         "hex": "#8a6a9a" },
+
+    { "name": "sable",     "label": "Sable",     "group": "Neutrals",        "hex": "#2b2622" },
+    { "name": "argent",    "label": "Argent",    "group": "Neutrals",        "hex": "#9aa0a6" },
+    { "name": "umber",     "label": "Umber",     "group": "Neutrals",        "hex": "#6b4a2b" },
+    { "name": "ash",       "label": "Ash",       "group": "Neutrals",        "hex": "#8a8178" },
+    { "name": "slate",     "label": "Slate",     "group": "Neutrals",        "hex": "#5a6a7a" }
+  ],
+  "crests": [
+    { "name": "swords",    "label": "Crossed swords", "glyph": "⚔" },
+    { "name": "fleur",     "label": "Fleur-de-lis",   "glyph": "⚜" },
+    { "name": "tower",     "label": "Tower",          "glyph": "♜" },
+    { "name": "horse",     "label": "Horse",          "glyph": "♞" },
+    { "name": "hammers",   "label": "Hammers",        "glyph": "⚒" },
+    { "name": "anchor",    "label": "Anchor",         "glyph": "⚓" },
+    { "name": "scales",    "label": "Scales",         "glyph": "⚖" },
+    { "name": "sun",       "label": "Sun",            "glyph": "☀" },
+    { "name": "moon",      "label": "Moon",           "glyph": "☾" },
+    { "name": "star",      "label": "Star",           "glyph": "★" },
+    { "name": "cross",     "label": "Cross",          "glyph": "✠" },
+    { "name": "snowflake", "label": "Snowflake",      "glyph": "❄" },
+    { "name": "clover",    "label": "Clover",         "glyph": "☘" },
+    { "name": "rose",      "label": "Rose",           "glyph": "✿" },
+    { "name": "heart",     "label": "Heart",          "glyph": "❦" },
+    { "name": "skull",     "label": "Skull",          "glyph": "☠" },
+    { "name": "banner",    "label": "Banner",         "glyph": "⚑" },
+    { "name": "trident",   "label": "Trident",        "glyph": "♆" }
+  ]
+}

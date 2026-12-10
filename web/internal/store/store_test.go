@@ -320,3 +320,101 @@ func TestReadQueries(t *testing.T) {
 		t.Errorf("PlayerRecentDeaths = %+v, %v", deaths, err)
 	}
 }
+
+func TestGroupMembershipMirrorsLatestSnapshot(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	const world = "world-groups"
+	snap := func(id, at, player, groups string) string {
+		data := `{"game_mode":"Survival","health":15,"max_health":15,"saturation":800`
+		if groups != "" {
+			data += `,"groups":` + groups
+		}
+		return event(id, "player_snapshot", at, player, data+"}")
+	}
+	mustPost := func(events ...string) {
+		t.Helper()
+		if code, resp := post(t, st, batch(world, events...)); code != http.StatusOK {
+			t.Fatalf("post: %d %s", code, resp)
+		}
+	}
+	members := func() string {
+		t.Helper()
+		ms, err := st.ListGroupMembers(ctx, world)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parts []string
+		for _, m := range ms {
+			parts = append(parts, fmt.Sprintf("%s:%s:%s", m.GroupName, m.PlayerUID, m.Level))
+		}
+		return strings.Join(parts, " ")
+	}
+
+	mustPost(
+		snap("g1", "2026-12-10T03:00:05Z", alice, `[{"uid":1,"name":"The Iron Pact","level":"owner"},{"uid":2,"name":"Traders","level":"member"}]`),
+		snap("g2", "2026-12-10T03:00:05Z", bob, `[{"uid":1,"name":"The Iron Pact","level":"member"}]`),
+	)
+	if got, want := members(), "The Iron Pact:+aliceUID:owner The Iron Pact:bobUID:member Traders:+aliceUID:member"; got != want {
+		t.Fatalf("after first batch:\n got %s\nwant %s", got, want)
+	}
+
+	// Alice leaves the Pact; the Traders get renamed.
+	mustPost(snap("g3", "2026-12-10T03:01:05Z", alice, `[{"uid":2,"name":"Saltmarsh Traders","level":"member"}]`))
+	if got, want := members(), "Saltmarsh Traders:+aliceUID:member The Iron Pact:bobUID:member"; got != want {
+		t.Fatalf("after leaving:\n got %s\nwant %s", got, want)
+	}
+
+	// A late, older snapshot must not roll that back.
+	mustPost(snap("g4", "2026-12-10T03:00:30Z", alice, `[{"uid":1,"name":"The Iron Pact","level":"owner"}]`))
+	// Nor may a snapshot from a mod that doesn't send groups at all.
+	mustPost(snap("g5", "2026-12-10T03:02:05Z", alice, ""))
+	if got, want := members(), "Saltmarsh Traders:+aliceUID:member The Iron Pact:bobUID:member"; got != want {
+		t.Fatalf("after stale and groupless snapshots:\n got %s\nwant %s", got, want)
+	}
+
+	// An empty list means no groups.
+	mustPost(snap("g6", "2026-12-10T03:03:05Z", alice, `[]`))
+	if got, want := members(), "The Iron Pact:bobUID:member"; got != want {
+		t.Fatalf("after leaving all groups:\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestFactionHeraldry(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	const world = "world-heraldry"
+	snap := func(id, at, groups string) string {
+		return event(id, "player_snapshot", at, alice, `{"game_mode":"Survival","health":15,"max_health":15,"saturation":800,"groups":`+groups+`}`)
+	}
+	post1 := func(e string) {
+		t.Helper()
+		if code, resp := post(t, st, batch(world, e)); code != http.StatusOK {
+			t.Fatalf("post: %d %s", code, resp)
+		}
+	}
+	heraldry := func() string {
+		t.Helper()
+		ms, err := st.ListGroupMembers(ctx, world)
+		if err != nil || len(ms) != 1 {
+			t.Fatalf("ListGroupMembers = %+v, %v", ms, err)
+		}
+		m := ms[0]
+		return fmt.Sprintf("%s/%s/%s/%s", m.PrimaryColor, m.SecondaryColor, m.Crest, m.Motto)
+	}
+
+	post1(snap("h1", "2026-12-10T05:00:05Z", `[{"uid":1,"name":"The Iron Pact","level":"owner","primary_color":"gules","secondary_color":"or","crest":"swords","motto":"  Steel   before silver "}]`))
+	if got := heraldry(); got != "gules/or/swords/Steel before silver" {
+		t.Errorf("after setting: %q", got)
+	}
+	// A late, older snapshot (from before the leader changed anything) must not undo it.
+	post1(snap("h2", "2026-12-10T04:59:00Z", `[{"uid":1,"name":"The Iron Pact","level":"owner"}]`))
+	if got := heraldry(); got != "gules/or/swords/Steel before silver" {
+		t.Errorf("after stale snapshot: %q", got)
+	}
+	// A newer snapshot without heraldry means the leader reset it.
+	post1(snap("h3", "2026-12-10T05:01:05Z", `[{"uid":1,"name":"The Iron Pact","level":"owner"}]`))
+	if got := heraldry(); got != "///" {
+		t.Errorf("after reset: %q", got)
+	}
+}

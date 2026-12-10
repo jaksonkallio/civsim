@@ -45,6 +45,11 @@ func TestFormatting(t *testing.T) {
 			t.Errorf("formatMinutes(%d) = %q, want %q", in, got, want)
 		}
 	}
+	for in, want := range map[int]string{0: "0h", 59: "0h", 60: "1h", 1439: "23h", 3120: "52h", 61_000: "1,016h"} {
+		if got := formatHours(in); got != want {
+			t.Errorf("formatHours(%d) = %q, want %q", in, got, want)
+		}
+	}
 	for in, want := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567", -4500: "-4,500"} {
 		if got := formatCount(in); got != want {
 			t.Errorf("formatCount(%d) = %q, want %q", in, got, want)
@@ -127,6 +132,11 @@ func TestHeatmap(t *testing.T) {
 type fakeStore struct {
 	worlds  []store.World
 	players []store.PlayerSummary
+	members []store.GroupMember
+}
+
+func (f *fakeStore) ListGroupMembers(context.Context, string) ([]store.GroupMember, error) {
+	return f.members, nil
 }
 
 func (f *fakeStore) ListWorlds(context.Context) ([]store.World, error) { return f.worlds, nil }
@@ -177,9 +187,11 @@ func newTestSite(t *testing.T) (*Site, *echo.Echo, *live.Hub, *fakeStore) {
 				LastSnapshotAt: ptr(now.Add(-5 * time.Second)), Health: ptr(12.0), MaxHealth: ptr(15.0), Saturation: ptr(900.0),
 				BlocksBroken: 1234, CreaturesKilled: 3},
 			{UID: "u2", Name: "Bob", FirstSeenAt: now.Add(-2 * time.Hour), LastSeenAt: now.Add(-90 * time.Minute), OnlineMinutes: 20,
-				LastSnapshotAt: ptr(now.Add(-90 * time.Minute))},
+				LastSnapshotAt: ptr(now.Add(-90 * time.Minute)), Health: ptr(5.0), MaxHealth: ptr(15.0), Saturation: ptr(300.0)}, // offline, with last-known vitals
 		},
 	}
+	fs.members = []store.GroupMember{{GroupUID: 7, GroupName: "The Iron Pact", PlayerUID: "u1", Level: "owner",
+		PrimaryColor: "gules", SecondaryColor: "or", Crest: "swords", Motto: "Steel before silver"}} // Bob is a wanderer
 	hub := live.NewHub()
 	s, err := New(fs, hub, slog.New(slog.DiscardHandler), time.UTC, make(chan struct{}))
 	if err != nil {
@@ -206,11 +218,12 @@ func TestPages(t *testing.T) {
 	}{
 		{"/", 200, []string{"Current realm", "January 2027", "Realms of old", "A new world", `/worlds/w-jan/players`, "1 adventurer · Vintage Story 1.22.7 · last stirred"}},
 		{"/worlds/w-jan/players", 200, []string{
-			"1 online", "2 adventurers", `href="/worlds/w-jan/players/Alice"`, "1,234", "1h 15m", "Seen 1h ago",
-			`data-init="@get('/worlds/w-jan/live/players', {retry: 'always'`, `id="players-live"`, "width: 80.0%",
+			"1 online", "2 adventurers", `href="/worlds/w-jan/players/Alice"`, `title="Time played: 1h 15m">1h</span>`, "Seen 1h ago",
+			`style="--faction-field: #9b2d20; --faction-charge: #b8902f"`, `class="faction styled"`, "“Steel before silver”", `class="shield"`, "The Iron Pact</h2>", `class="wanderers"`, `class="wanderer"`, "Sworn to no faction", `title="Faction leader"`, "1</span> of 1 online",
+			`data-init="@get('/worlds/w-jan/live/players', {retry: 'always'`, `id="players-live"`, `class="gauge health"`, "height: 80.0%", `title="Satiety 900 / 1500"`,
 		}},
 		{"/worlds/w-jan/players/alice", 200, []string{
-			"<h1>Alice</h1>", "Online", "Fox red adult female", "Slain by fox red adult female",
+			"<h1>Alice</h1>", "Online", "Leader of <strong class=\"faction-name\">", `class="shield"`, "Fox red adult female", "Slain by fox red adult female",
 			`class="chart"`, `class="heatmap"`, `id="player-live"`, `id="player-vitals-now"`, "12 / 15", `aria-current="page">24h</a>`, "<h2>Vitals</h2>",
 		}},
 		{"/worlds/w-jan/players/alice?range=1h", 200, []string{`aria-current="page">1h</a>`}},
@@ -227,6 +240,10 @@ func TestPages(t *testing.T) {
 		// Players don't care which server hosted a realm.
 		if strings.Contains(rec.Body.String(), "Server srv") {
 			t.Errorf("%s: shows the server id", tc.path)
+		}
+		// html/template writes ZgotmplZ where it refused an unsafe value (e.g. CSS it didn't trust).
+		if strings.Contains(rec.Body.String(), "ZgotmplZ") {
+			t.Errorf("%s: template rejected a value (ZgotmplZ)", tc.path)
 		}
 		for _, w := range tc.want {
 			if !strings.Contains(rec.Body.String(), w) {
@@ -332,4 +349,78 @@ func readEvents(resp *http.Response) <-chan string {
 		}
 	}()
 	return out
+}
+
+func TestBuildFactions(t *testing.T) {
+	pv := func(uid string, online bool, minutes int) playerView {
+		return playerView{PlayerSummary: store.PlayerSummary{UID: uid, Name: uid, OnlineMinutes: minutes}, Online: online}
+	}
+	players := []playerView{
+		pv("ann", false, 500), // Pact member, offline but most played
+		pv("bo", true, 10),    // Pact member, online
+		pv("cy", false, 5),    // Pact leader, offline: still listed first
+		pv("di", true, 50),    // Traders member, also in the Pact
+		pv("ed", false, 1),    // no faction
+	}
+	members := []store.GroupMember{
+		{GroupUID: 1, GroupName: "The Iron Pact", PlayerUID: "ann", Level: "member"},
+		{GroupUID: 1, GroupName: "The Iron Pact", PlayerUID: "bo", Level: "member"},
+		{GroupUID: 1, GroupName: "The Iron Pact", PlayerUID: "cy", Level: "owner"},
+		{GroupUID: 1, GroupName: "The Iron Pact", PlayerUID: "di", Level: "op"},
+		{GroupUID: 2, GroupName: "Saltmarsh Traders", PlayerUID: "di", Level: "member"},
+		{GroupUID: 3, GroupName: "Ghost Guild", PlayerUID: "departed", Level: "owner"}, // not a known player
+	}
+	fs, wanderers := buildFactions(players, members)
+
+	var names []string
+	for _, f := range fs {
+		names = append(names, f.Name)
+	}
+	// Pact has 2 online, Traders 1; wanderers are not a faction; a group with no known players is dropped.
+	if got := strings.Join(names, ","); got != "The Iron Pact,Saltmarsh Traders" {
+		t.Fatalf("factions = %s", got)
+	}
+	var order []string
+	for _, m := range fs[0].Members {
+		order = append(order, m.UID)
+	}
+	// Leader, then officer, then members with online first, then by play time.
+	if got := strings.Join(order, ","); got != "cy,di,bo,ann" {
+		t.Errorf("Pact order = %s, want cy,di,bo,ann", got)
+	}
+	if fs[0].Online != 2 || fs[1].Online != 1 {
+		t.Errorf("online counts = %d, %d", fs[0].Online, fs[1].Online)
+	}
+	if len(wanderers.Players) != 1 || wanderers.Players[0].UID != "ed" || wanderers.Online != 0 {
+		t.Errorf("wanderers = %+v", wanderers)
+	}
+}
+
+func TestResolveHeraldry(t *testing.T) {
+	h := resolveHeraldry(store.GroupMember{PrimaryColor: "gules", SecondaryColor: "or", Crest: "swords", Motto: "Steel before silver"})
+	if h.Field != "#9b2d20" || h.Charge != "#b8902f" || h.Glyph != "⚔\uFE0E" || !h.HasShield() {
+		t.Errorf("full heraldry = %+v", h)
+	}
+	if got := string(h.Style()); got != "--faction-field: #9b2d20; --faction-charge: #b8902f" {
+		t.Errorf("Style = %q", got)
+	}
+	// Colours only count as a pair, and unknown names are dropped rather than trusted.
+	if h := resolveHeraldry(store.GroupMember{PrimaryColor: "gules", SecondaryColor: "#ff00ff", Crest: "dragon"}); h.HasShield() || h.Style() != "" {
+		t.Errorf("unknown names leaked through: %+v", h)
+	}
+	if h := resolveHeraldry(store.GroupMember{Crest: "anchor"}); !h.HasShield() || h.Field != "" {
+		t.Errorf("crest-only = %+v", h)
+	}
+}
+
+// Offline players' last-known vitals are hidden in the lists; only online players show gauges.
+func TestListVitalsOnlyForOnlinePlayers(t *testing.T) {
+	_, e, _, _ := newTestSite(t)
+	body := get(e, "/worlds/w-jan/players").Body.String()
+	if n := strings.Count(body, `class="gauge health"`); n != 1 {
+		t.Errorf("%d health gauges, want 1 (Alice online; Bob offline)", n)
+	}
+	if strings.Contains(body, "Health 5 / 15") {
+		t.Error("offline Bob's vitals are shown")
+	}
 }
