@@ -117,6 +117,8 @@ CIVSIM_TEST_DATABASE_URL="$DATABASE_URL" CGO_ENABLED=0 go test ./...   # plus Po
 
 Each integration test creates its own `civsim_test_*` schema and drops it afterwards, so it's safe to point at the dev database.
 
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`. It checks `gofmt`, runs `go vet`, builds, and runs all the tests with the race detector against a Postgres 17 service. Without `CIVSIM_TEST_DATABASE_URL` the integration tests skip themselves, except under CI (where `CI` is set), where they fail instead, so a broken database setup can't pass unnoticed. The same workflow builds the mod's release zip and keeps it as a downloadable artifact for 14 days. Go's module and build caches are cached on `go.sum`, and the mod's one game file, `VintagestoryAPI.dll`, is cached per game version.
+
 ### Fake data for local development
 
 `cmd/devseed` posts fake players to a running backend through the real ingest endpoint: 17 adventurers in four factions (with leaders, officers, one player in two factions, and a few wanderers), about three weeks of play history, and optionally players who stay online.
