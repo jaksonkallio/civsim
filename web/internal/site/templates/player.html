@@ -55,6 +55,11 @@
     <h1>{{.Name}}</h1>
     {{template "status" .}}
   </header>
+  {{with $.Accolades}}
+  <p class="accolades-held">
+    {{range .}}<a class="accolade" href="{{accoladesURL $.World.WorldID}}" title="{{.Title}}: {{.Description}}">{{template "icon" .Icon}}{{.Title}}</a>{{end}}
+  </p>
+  {{end}}
   <p class="lede">
     {{if $.Factions}}{{range $i, $f := $.Factions}}{{if $i}}, {{end}}{{if eq $f.Level "owner"}}Leader of{{else if eq $f.Level "op"}}Officer of{{else}}Member of{{end}} <strong class="faction-name">{{template "shield" $f.Heraldry}}{{$f.GroupName}}</strong>{{end}}{{else}}Sworn to no faction{{end}}
     · first arrived {{date .FirstSeenAt}}{{if .GameMode}} · {{.GameMode}}{{end}}

@@ -24,6 +24,9 @@ type World struct {
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
 	PlayerCount int
+	// SpawnX and SpawnZ are the default spawn (from server_start), which the in-game HUD measures
+	// coordinates from; nil until a server_start has been seen.
+	SpawnX, SpawnZ *float64
 }
 
 // DisplayName is the label if set, otherwise the save's name, otherwise the id.
@@ -39,11 +42,13 @@ func (w World) DisplayName() string {
 }
 
 const worldColumns = `w.world_id, w.server_id, coalesce(w.label, ''), coalesce(w.world_name, ''), coalesce(w.game_version, ''),
-	w.first_seen_at, w.last_seen_at, (SELECT count(*) FROM world_players wp WHERE wp.world_id = w.world_id)`
+	w.first_seen_at, w.last_seen_at, (SELECT count(*) FROM world_players wp WHERE wp.world_id = w.world_id),
+	w.spawn_x, w.spawn_z`
 
 func scanWorld(row pgx.Row) (World, error) {
 	var w World
-	err := row.Scan(&w.WorldID, &w.ServerID, &w.Label, &w.WorldName, &w.GameVersion, &w.FirstSeenAt, &w.LastSeenAt, &w.PlayerCount)
+	err := row.Scan(&w.WorldID, &w.ServerID, &w.Label, &w.WorldName, &w.GameVersion, &w.FirstSeenAt, &w.LastSeenAt, &w.PlayerCount,
+		&w.SpawnX, &w.SpawnZ)
 	return w, err
 }
 
@@ -275,6 +280,118 @@ func (s *Store) ListGroupMembers(ctx context.Context, worldID string) ([]GroupMe
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (GroupMember, error) {
 		var m GroupMember
 		err := r.Scan(&m.GroupUID, &m.GroupName, &m.PlayerUID, &m.Level, &m.PrimaryColor, &m.SecondaryColor, &m.Crest, &m.Motto)
+		return m, err
+	})
+}
+
+// PlayerMetrics is everything accolades are judged on, for one player in one world.
+type PlayerMetrics struct {
+	UID         string
+	Name        string
+	FirstSeenAt time.Time // in this world; breaks ties in favour of whoever was there first
+
+	TravelBlocks   float64 // horizontal distance between consecutive minute snapshots
+	BlocksPlaced   int64
+	BlocksBroken   int64
+	PvPKills       int64
+	AnimalsSlain   int64
+	MonstersSlain  int64
+	CropsHarvested int64
+	OresMined      int64
+	MinutesPlayed  int
+	DeepestY       *float64 // lowest Y seen in a snapshot; nil without any
+	HighestY       *float64 // highest Y seen in a snapshot; nil without any
+	MessagesSent   int64
+	Deaths         int64
+	FactionsJoined int64 // distinct factions (groups) ever belonged to in this world
+	// The farthest north (lowest Z) and south (highest Z) reached in the overworld; nil without any.
+	NorthmostZ, SouthmostZ *float64
+}
+
+// MetricsQuery says how to classify kills and filter travel. It lives with the accolade
+// definitions; the store only runs it.
+type MetricsQuery struct {
+	MonsterCodes     []string // LIKE patterns for creature codes that count as monsters
+	NonCreatureCodes []string // LIKE patterns for killable things that aren't creatures (dummies, boats)
+	MaxStepBlocks    float64  // a longer jump between consecutive minutes is a teleport, not travel
+	MaxStepGap       time.Duration
+}
+
+// AccoladeMetrics computes every player's metrics for the world in one query.
+func (s *Store) AccoladeMetrics(ctx context.Context, worldID string, q MetricsQuery) ([]PlayerMetrics, error) {
+	rows, err := s.pool.Query(ctx, `
+		WITH wp AS (
+			SELECT wp.player_uid, p.name, wp.first_seen_at
+			FROM world_players wp JOIN players p USING (player_uid)
+			WHERE wp.world_id = $1
+		),
+		counts AS (
+			SELECT player_uid,
+				sum(count) FILTER (WHERE action = 'block_placed') AS placed,
+				sum(count) FILTER (WHERE action = 'chat_message') AS messages,
+				sum(count) FILTER (WHERE action = 'block_broken') AS broken,
+				sum(count) FILTER (WHERE action = 'block_broken' AND subject LIKE 'game:crop-%') AS crops,
+				sum(count) FILTER (WHERE action = 'block_broken' AND subject LIKE 'game:ore-%') AS ores,
+				sum(count) FILTER (WHERE action = 'creature_killed' AND subject LIKE ANY($2)) AS monsters,
+				sum(count) FILTER (WHERE action = 'creature_killed' AND NOT (subject LIKE ANY($2)) AND NOT (subject LIKE ANY($3))) AS animals
+			FROM player_action_counts WHERE world_id = $1
+			GROUP BY player_uid
+		),
+		deaths AS (
+			SELECT player_uid, count(*) AS deaths FROM player_deaths WHERE world_id = $1 GROUP BY 1
+		),
+		factions AS (
+			SELECT player_uid, count(*) AS joined FROM player_group_history WHERE world_id = $1 GROUP BY 1
+		),
+		pvp AS (
+			SELECT killer_player_uid AS player_uid, count(*) AS kills
+			FROM player_deaths
+			WHERE world_id = $1 AND killer_player_uid IS NOT NULL AND killer_player_uid <> player_uid
+			GROUP BY 1
+		),
+		snaps AS (
+			SELECT player_uid, count(*)::int AS minutes, min(y) AS deepest, max(y) AS highest,
+				-- Other dimensions have their own coordinates; north and south are overworld only.
+				min(z) FILTER (WHERE dimension = 0) AS northmost, max(z) FILTER (WHERE dimension = 0) AS southmost
+			FROM player_snapshots WHERE world_id = $1
+			GROUP BY 1
+		),
+		-- Distance between consecutive stored minutes. A step across an offline gap, a change of
+		-- dimension, or an impossible jump (a teleport or respawn) isn't travel and is dropped.
+		steps AS (
+			SELECT player_uid,
+				CASE WHEN dimension IS NOT DISTINCT FROM lag(dimension) OVER w
+					AND bucket - lag(bucket) OVER w <= $5
+				THEN sqrt(power(x - lag(x) OVER w, 2) + power(z - lag(z) OVER w, 2)) END AS d
+			FROM player_snapshots
+			WHERE world_id = $1 AND x IS NOT NULL AND z IS NOT NULL
+			WINDOW w AS (PARTITION BY player_uid ORDER BY bucket)
+		),
+		travel AS (
+			SELECT player_uid, sum(d) AS blocks FROM steps WHERE d <= $4 GROUP BY 1
+		)
+		SELECT wp.player_uid, wp.name, wp.first_seen_at,
+			coalesce(travel.blocks, 0), coalesce(counts.placed, 0), coalesce(counts.broken, 0),
+			coalesce(pvp.kills, 0), coalesce(counts.animals, 0), coalesce(counts.monsters, 0),
+			coalesce(counts.crops, 0), coalesce(counts.ores, 0), coalesce(snaps.minutes, 0), snaps.deepest,
+			snaps.highest, coalesce(counts.messages, 0), coalesce(deaths.deaths, 0), coalesce(factions.joined, 0),
+			snaps.northmost, snaps.southmost
+		FROM wp
+		LEFT JOIN counts USING (player_uid)
+		LEFT JOIN pvp USING (player_uid)
+		LEFT JOIN snaps USING (player_uid)
+		LEFT JOIN travel USING (player_uid)
+		LEFT JOIN deaths USING (player_uid)
+		LEFT JOIN factions USING (player_uid)`,
+		worldID, q.MonsterCodes, q.NonCreatureCodes, q.MaxStepBlocks, q.MaxStepGap)
+	if err != nil {
+		return nil, fmt.Errorf("accolade metrics: %w", err)
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (PlayerMetrics, error) {
+		var m PlayerMetrics
+		err := r.Scan(&m.UID, &m.Name, &m.FirstSeenAt, &m.TravelBlocks, &m.BlocksPlaced, &m.BlocksBroken,
+			&m.PvPKills, &m.AnimalsSlain, &m.MonstersSlain, &m.CropsHarvested, &m.OresMined, &m.MinutesPlayed, &m.DeepestY,
+			&m.HighestY, &m.MessagesSent, &m.Deaths, &m.FactionsJoined, &m.NorthmostZ, &m.SouthmostZ)
 		return m, err
 	})
 }

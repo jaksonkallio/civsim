@@ -40,10 +40,19 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 | Realm selector (newest world first) | `/` |
 | Adventurers in a world by faction, live: one box per faction (1 to 3 per row by width), leader first, then officers, then members, with players in no faction under Wanderers | `/worlds/:worldID/players` |
 | One adventurer: stats, live vitals, vitals charts (1h/6h/24h), days-played heatmap, top blocks and creatures, deaths | `/worlds/:worldID/players/:username` |
+| Accolades, live: each title's current champion and runner-up | `/worlds/:worldID/accolades` |
 
 **Live updates.** Each page opens one stream (`/worlds/:worldID/live/players[/:username]`) with `data-init="@get(...)"`. When a batch is stored, the ingest handler tells an in-process hub (`internal/live`) which players changed. Each open stream then re-renders its live fragment from Postgres, and Datastar morphs it in by element id. A stream renders at most once a second, plus every 10s regardless, so a player who stops sending snapshots drops offline without any other activity.
 
 **Online status and time played come from snapshots,** not join/leave events, which can be missed. A player is online if they sent a snapshot (or joined) in the last 30s with no leave after it. Time played is the number of stored snapshot minutes.
+
+**Accolades** are titles held by the world's best at something, defined in `internal/accolades` and computed only from stats already collected (no extra game events). They are Wayfarer (farthest travelled), Builder (blocks placed and broken), Ruthless (adventurers slain), Hunter (animals slain), Paladin (drifters and other monsters slain), Farmer (crops harvested), Miner (ore mined), Delver (deepest Y reached), Mountaineer (highest Y reached), Northerner and Southerner (farthest north and south reached in the overworld; north is -Z, shown as blocks north or south of the world's spawn once a `server_start` has supplied it), Devoted (time played), Herald (messages sent), and two gently mocking ones listed last so they never displace a better title beside a name: Ill-Fated (most deaths) and Fickle (most distinct factions joined, counted from `player_group_history`; it takes at least two to qualify).
+
+- **Order matters.** The order of `accolades.Definitions` decides which title appears beside a player's name in lists when they hold several. Their own page and the Accolades page show all of them.
+- **Ties** go to whoever arrived in the world first, so a newcomer has to beat a record, not just match it.
+- **Travel** is the horizontal distance between consecutive stored minutes. Steps across an offline gap, into another dimension, or longer than 1,500 blocks (a teleport or respawn) are dropped.
+- **Monsters and animals** are told apart by creature code (see `accolades.Query`); straw dummies, armour stands and boats count as neither.
+- **Standings are cached for 5 seconds per world,** so every list and stream shares one set of aggregate queries rather than running them on each render.
 
 Times display in the server's local timezone; set `TZ` (e.g. `TZ=America/Chicago`) to override.
 
@@ -70,6 +79,7 @@ Pass the world's real `server_id`, because every batch updates `worlds.server_id
 ```sql
 BEGIN;
 DELETE FROM player_group_members WHERE player_uid LIKE 'devseed-%';
+DELETE FROM player_group_history WHERE player_uid LIKE 'devseed-%';
 DELETE FROM player_groups g WHERE NOT EXISTS (SELECT 1 FROM player_group_members m WHERE m.world_id = g.world_id AND m.group_uid = g.group_uid);
 DELETE FROM player_deaths WHERE player_uid LIKE 'devseed-%' OR killer_player_uid LIKE 'devseed-%';
 DELETE FROM player_action_counts WHERE player_uid LIKE 'devseed-%';
@@ -89,12 +99,13 @@ Every stat is namespaced by **world**: one playthrough, i.e. one fresh save. `wo
 
 | Table | Shape | Contents |
 |---|---|---|
-| `worlds` | namespace | One row per world. `label` is a free-form name for the playthrough ("December 2026"); nothing sets it yet, so update it by hand. |
+| `worlds` | namespace | One row per world. `label` is a free-form name for the playthrough ("December 2026"); nothing sets it yet, so update it by hand. `spawn_x`/`spawn_z` come from `server_start` and are what the in-game HUD measures coordinates from. |
 | `players`, `world_players` | dimensions | Players are global (latest name wins); `world_players` records who played in which world. |
 | `player_action_counts` | **counters** | Per-minute buckets (matching `player_snapshots`; use `date_trunc` for coarser views) of `block_broken`, `block_placed`, `creature_killed` and `chat_message`, per player, per `subject` (block or creature code; `''` for chat). |
 | `player_joins`, `player_leaves`, `player_deaths`, `player_respawns`, `server_lifecycle_events` | **discrete events** | Every occurrence, full fidelity. PvP kills are the `player_deaths` rows with `killer_player_uid` set. |
 | `player_snapshots` | **gauges** | Timeseries of sampled player state (position, health, saturation and game mode) at one row per player per minute. The mod samples every 5s, and only the latest sample in each minute is kept. `bucket` is the minute and `captured_at` is the real time of the kept sample. |
 | `player_groups`, `player_group_members` | **current state** | Vintage Story player groups, shown as factions, and who is in them with their level (`owner` is the leader, `op` an officer, or `member`). Mirrored from the `groups` list in each player's latest snapshot: a newer snapshot replaces the player's memberships, an older one arriving late is ignored (`world_players.groups_observed_at`), and a snapshot without the field leaves them alone. Offline players keep their last known memberships. `player_groups` also holds each faction's heraldry (`primary_color`, `secondary_color`, `crest`, `motto`), set in game with `/faction` and mirrored the same way: the newest snapshot wins, and NULL means unset. Colours and crests are stored as names from `internal/factions/heraldry.json`, which the mod embeds too; the site resolves them and ignores unknown names, so a colour can be retuned there without touching any save. |
+| `player_group_history` | **history** | Every faction each player has ever been seen in (rows are only added), since `player_group_members` only holds current membership. Feeds the Fickle accolade. |
 | `ingested_events` | bookkeeping | Every accepted event id (see below). |
 
 **Idempotency.** The mod delivers at least once, because it resends a batch whose response it didn't get. Counters are increments, so a replay would double-count. Each batch therefore claims its event ids in `ingested_events` first and writes only the events that weren't already there, all in one transaction. `ingested_events` can be pruned after a few days if it grows large, since the mod never retries for that long.
@@ -120,3 +131,8 @@ FROM player_leaves l JOIN players p USING (player_uid)
 WHERE l.world_id = $1
 GROUP BY p.name ORDER BY hours DESC;
 ```
+
+## Credits
+
+- **Icons** by [Lorc](https://lorcblog.blogspot.com) and [Delapouite](https://delapouite.com) from [game-icons.net](https://game-icons.net), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The site footer credits them on every page, deriving the artist names from the icons in use. Only each icon's path data is kept, in `internal/site/icons_gen.go`; regenerate it or add icons with `tools/genicons` (instructions at the top of that file), and credit any new artist here.
+- **[Datastar](https://data-star.dev)** v1.0.5 (MIT), vendored in `internal/site/static/datastar.js`.

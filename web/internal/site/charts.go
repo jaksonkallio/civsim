@@ -27,7 +27,7 @@ var chartRanges = []chartRange{
 	{Key: "24h", Label: "24h", Span: 24 * time.Hour, Tick: 4 * time.Hour, Fmt: "15:04"},
 }
 
-const defaultRange = "24h"
+const defaultRange = "1h"
 
 func findRange(key string) chartRange {
 	for _, r := range chartRanges {
