@@ -121,7 +121,7 @@ New Chronicle entries can be mirrored to webhooks: a Discord channel, or any end
 - Only entries the projector has **just written** are sent, never the Chronicle's history. A world's first projection and a rebuild after a version bump send nothing.
 - Only entries from the **last 5 minutes** are sent, so stats arriving late (e.g. buffered by the mod while this service was down) don't flood a channel when they land. This is judged against the entry's own time, which for deaths and arrivals comes from the game server's clock, so keep that clock in sync.
 - Each message is tried up to **5 times**, with exponential backoff (2s, 4s, 8s…). A rate limit waits as long as the server asks (Discord's `retry_after`). Any other 4xx (a deleted webhook) gives up at once. Retries live in memory, and each webhook's queue holds 100 messages, dropping the oldest when full.
-- Entries are batched up to 10 per message (Discord's embed limit). Discord messages escape Markdown in names and set `allowed_mentions` so a player named `@everyone` can't ping the channel.
+- Entries are batched up to 10 per message (Discord's embed limit). Discord messages set `allowed_mentions` so a player named `@everyone` can't ping the channel, and escape Markdown in names, except inside link labels, where Discord shows escapes literally: there only square brackets are replaced, so a name can't break or add a link.
 
 **JSON format.** Each POST is one batch:
 
@@ -145,6 +145,8 @@ CIVSIM_TEST_DATABASE_URL="$DATABASE_URL" CGO_ENABLED=0 go test ./...   # plus Po
 ```
 
 Each integration test creates its own `civsim_test_*` schema and drops it afterwards, so it's safe to point at the dev database.
+
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`. It checks `gofmt`, runs `go vet`, builds, and runs all the tests with the race detector against a Postgres 17 service. Without `CIVSIM_TEST_DATABASE_URL` the integration tests skip themselves, except under CI (where `CI` is set), where they fail instead, so a broken database setup can't pass unnoticed. The same workflow builds the mod's release zip and keeps it as a downloadable artifact for 14 days. Go's module and build caches are cached on `go.sum`, and the mod's one game file, `VintagestoryAPI.dll`, is cached per game version.
 
 ### Fake data for local development
 
