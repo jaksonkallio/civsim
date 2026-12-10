@@ -1,0 +1,62 @@
+{{/* Fragments shared by several pages. */}}
+
+{{define "world-switcher"}}
+<details class="switcher">
+  <summary><span class="switcher-label">Realm</span> {{.World.DisplayName}}</summary>
+  <ul>
+    {{range .Worlds}}
+    <li><a href="{{worldURL .WorldID}}"{{if eq .WorldID $.World.WorldID}} aria-current="true"{{end}}>{{.DisplayName}}<span>{{date .FirstSeenAt}}</span></a></li>
+    {{end}}
+    <li class="all"><a href="/">All realms</a></li>
+  </ul>
+</details>
+{{end}}
+
+{{define "status"}}
+{{if .Online}}<span class="status online"><span class="dot" aria-hidden="true"></span>Online</span>
+{{else}}<span class="status"><span class="dot" aria-hidden="true"></span>Seen {{.LastSeen}}</span>{{end}}
+{{end}}
+
+{{/* Compact health and satiety bars, for table rows. Dimmed when the player is offline. */}}
+{{define "vitals"}}
+<div class="vitals{{if not .Online}} stale{{end}}">
+  {{if .HealthText}}<div class="bar health" title="Health {{.HealthText}}"><span style="width: {{pct .HealthPct}}"></span></div>{{end}}
+  {{if .SatText}}<div class="bar satiety" title="Satiety {{.SatText}}"><span style="width: {{pct .SatPct}}"></span></div>{{end}}
+  {{if not (or .HealthText .SatText)}}<span class="muted">—</span>{{end}}
+</div>
+{{end}}
+
+{{define "line-chart"}}
+<svg class="chart" viewBox="0 0 {{.W}} {{.H}}" role="img">
+  {{range .YTicks}}
+  <line class="grid" x1="{{$.Left}}" x2="{{$.Right}}" y1="{{.Pos}}" y2="{{.Pos}}"/>
+  <text class="axis" x="{{$.YLabelX}}" y="{{.Pos}}" text-anchor="end" dominant-baseline="middle">{{.Label}}</text>
+  {{end}}
+  {{range .XTicks}}
+  <line class="tick" x1="{{.Pos}}" x2="{{.Pos}}" y1="{{$.Base}}" y2="{{$.Top}}"/>
+  <text class="axis" x="{{.Pos}}" y="{{$.XLabelY}}" text-anchor="middle">{{.Label}}</text>
+  {{end}}
+  {{if .Empty}}
+  <text class="axis empty" x="{{.MidX}}" y="{{.MidY}}" text-anchor="middle" dominant-baseline="middle">No sightings in this window</text>
+  {{else}}
+  <path class="area" d="{{.Area}}"/>
+  <path class="line" d="{{.Line}}"/>
+  {{end}}
+</svg>
+{{end}}
+
+{{define "heatmap"}}
+<svg class="heatmap" viewBox="0 0 {{.W}} {{.H}}" width="{{.W}}" height="{{.H}}" role="img" aria-label="Days played">
+  {{range .MonthLabels}}<text class="axis" x="{{.Pos}}" y="10">{{.Label}}</text>{{end}}
+  {{range .DayLabels}}<text class="axis" x="0" y="{{.Pos}}">{{.Label}}</text>{{end}}
+  {{range .Cells}}<rect class="lv{{.Level}}" x="{{.X}}" y="{{.Y}}" width="{{$.Size}}" height="{{$.Size}}" rx="2"><title>{{.Title}}</title></rect>{{end}}
+</svg>
+{{end}}
+
+{{define "subject-list"}}
+{{if .}}
+<ol class="ranked">
+  {{range .}}<li><span>{{pretty .Subject}}</span><span class="num">{{count .Count}}</span></li>{{end}}
+</ol>
+{{else}}<p class="muted">Nothing yet.</p>{{end}}
+{{end}}

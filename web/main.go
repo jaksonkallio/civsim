@@ -1,5 +1,5 @@
-// Command web is the Civilization Simulator backend. For now it only ingests the event batches
-// POSTed by the Vintage Story mod and stores them as stats in Postgres.
+// Command web is the Civilization Simulator backend. It ingests the event batches
+// POSTed by the Vintage Story mod, stores them as stats in Postgres, and serves the stats site.
 package main
 
 import (
@@ -17,6 +17,8 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 
 	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/site"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
 
@@ -102,8 +104,16 @@ func run() error {
 	} else {
 		log.Warn("CIVSIM_API_KEY is not set; the ingest endpoint accepts unauthenticated requests")
 	}
-	h := ingest.NewHandler(st, log)
+	hub := live.NewHub()
+	h := ingest.NewHandler(st, hub, log)
 	api.POST("/events", h.PostEvents, middleware.BodyLimit(maxBatchBytes))
+
+	// Times display in the server's local zone (override with TZ, e.g. TZ=America/Chicago).
+	ui, err := site.New(st, hub, log, time.Local, ctx.Done())
+	if err != nil {
+		return err
+	}
+	ui.Register(e)
 
 	log.Info("listening", "addr", cfg.ListenAddr)
 	sc := echo.StartConfig{Address: cfg.ListenAddr, HideBanner: true, HidePort: true}

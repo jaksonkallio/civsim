@@ -1,0 +1,102 @@
+{{define "content"}}
+{{/* Opens the live stream; the server patches #player-live as this player's stats change. */}}
+<div data-init="@get('{{.LiveURL}}', {retry: 'always', retryMaxCount: 1000})"></div>
+{{template "player-live" .Live}}
+
+<section class="panel">
+  <header class="panel-head">
+    <h2>Vitals</h2>
+    <nav class="tabs" aria-label="Time range">
+      {{range .Ranges}}<a href="{{.URL}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+    </nav>
+  </header>
+  {{template "player-vitals-now" .Live}}
+  <div class="charts">
+    <figure class="health">
+      <figcaption>Health</figcaption>
+      {{template "line-chart" .Health}}
+    </figure>
+    <figure class="satiety">
+      <figcaption>Satiety</figcaption>
+      {{template "line-chart" .Saturation}}
+    </figure>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Days in the realm</h2>
+  <div class="heatmap-wrap">{{template "heatmap" .Heatmap}}</div>
+  <p class="legend">
+    <span class="muted">{{minutes .Heatmap.TotalMinutes}} over the last {{.Heatmap.Weeks}} weeks</span>
+    <span class="scale" aria-hidden="true">Less <i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i> More</span>
+  </p>
+</section>
+
+<div class="columns">
+  <section class="panel"><h2>Most broken</h2>{{template "subject-list" .TopBroken}}</section>
+  <section class="panel"><h2>Most placed</h2>{{template "subject-list" .TopPlaced}}</section>
+  <section class="panel"><h2>Creatures slain</h2>{{template "subject-list" .TopSlain}}</section>
+</div>
+
+<section class="panel">
+  <h2>Deaths</h2>
+  {{if .Deaths}}
+  <ol class="deaths">
+    {{range .Deaths}}<li><span>{{cause .}}</span><time class="muted">{{when .At}}</time></li>{{end}}
+  </ol>
+  {{else}}<p class="muted">Not a scratch. Yet.</p>{{end}}
+</section>
+{{end}}
+
+{{define "player-live"}}
+<section id="player-live">
+  {{with .Player}}
+  <header class="hero">
+    <h1>{{.Name}}</h1>
+    {{template "status" .}}
+  </header>
+  <p class="lede">First arrived {{date .FirstSeenAt}}{{if .GameMode}} · {{.GameMode}}{{end}}</p>
+
+  <div class="tiles">
+    <div class="tile"><span class="value">{{.PlayTime}}</span><span class="label">Time played</span></div>
+    <div class="tile"><span class="value">{{count .BlocksBroken}}</span><span class="label">Blocks broken</span></div>
+    <div class="tile"><span class="value">{{count .BlocksPlaced}}</span><span class="label">Blocks placed</span></div>
+    <div class="tile"><span class="value">{{count .CreaturesKilled}}</span><span class="label">Creatures slain</span></div>
+    <div class="tile"><span class="value">{{count .Deaths}}</span><span class="label">Deaths</span></div>
+    <div class="tile"><span class="value">{{count .PvPKills}}</span><span class="label">Players slain</span></div>
+    <div class="tile"><span class="value">{{count .ChatMessages}}</span><span class="label">Messages sent</span></div>
+  </div>
+
+  {{end}}
+</section>
+{{end}}
+
+{{/* Current health and satiety, inside the Vitals panel. Streamed alongside #player-live. */}}
+{{define "player-vitals-now"}}
+<div id="player-vitals-now" class="vitals-now">
+  {{with .Player}}
+  {{if or .HealthText .SatText}}
+  <div class="vitals-panel{{if not .Online}} stale{{end}}">
+    {{if .HealthText}}
+    <div class="vital">
+      <span class="label">Health</span>
+      <div class="bar health large"><span style="width: {{pct .HealthPct}}"></span></div>
+      <span class="num">{{.HealthText}}</span>
+    </div>
+    {{end}}
+    {{if .SatText}}
+    <div class="vital">
+      <span class="label">Satiety</span>
+      <div class="bar satiety large"><span style="width: {{pct .SatPct}}"></span></div>
+      <span class="num">{{.SatText}}</span>
+    </div>
+    {{end}}
+    {{if not .Online}}<p class="muted small">As last seen {{.LastSeen}}.</p>{{end}}
+  </div>
+  {{end}}
+  {{end}}
+</div>
+{{end}}
+
+{{/* Everything the player stream sends: Datastar morphs each top-level element by its id. */}}
+{{define "player-stream"}}{{template "player-live" .}}{{template "player-vitals-now" .}}{{end}}

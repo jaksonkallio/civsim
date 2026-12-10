@@ -1,0 +1,52 @@
+{{define "content"}}
+<h1>Adventurers <small>of {{.World.DisplayName}}</small></h1>
+<p class="lede">Founded {{date .World.FirstSeenAt}}{{if .World.GameVersion}} · Vintage Story {{.World.GameVersion}}{{end}}</p>
+
+{{/* Opens the live stream; the server patches #players-live as the realm changes. */}}
+<div data-init="@get('{{.LiveURL}}', {retry: 'always', retryMaxCount: 1000})"></div>
+{{template "players-live" .Live}}
+{{end}}
+
+{{define "players-live"}}
+<section id="players-live">
+  <p class="summary">
+    {{if .Online}}<span class="status online"><span class="dot" aria-hidden="true"></span>{{.Online}} online</span>
+    {{else}}<span class="status"><span class="dot" aria-hidden="true"></span>None online</span>{{end}}
+    <span class="muted">· {{len .Players}} adventurer{{if ne (len .Players) 1}}s{{end}} in all</span>
+  </p>
+  {{if .Players}}
+  <div class="table-wrap">
+    <table class="roster">
+      <thead>
+        <tr>
+          <th scope="col">Adventurer</th>
+          <th scope="col">Vitals</th>
+          <th scope="col" class="num">Time played</th>
+          <th scope="col" class="num">Blocks broken</th>
+          <th scope="col" class="num">Blocks placed</th>
+          <th scope="col" class="num">Creatures slain</th>
+          <th scope="col" class="num">Deaths</th>
+          <th scope="col" class="num">Players slain</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Players}}
+        <tr{{if .Online}} class="is-online"{{end}}>
+          <th scope="row"><a class="name" href="{{.URL}}">{{.Name}}</a>{{template "status" .}}</th>
+          <td>{{template "vitals" .}}</td>
+          <td class="num">{{.PlayTime}}</td>
+          <td class="num">{{count .BlocksBroken}}</td>
+          <td class="num">{{count .BlocksPlaced}}</td>
+          <td class="num">{{count .CreaturesKilled}}</td>
+          <td class="num">{{count .Deaths}}</td>
+          <td class="num">{{count .PvPKills}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="empty">No adventurers have set foot in this realm yet.</p>
+  {{end}}
+</section>
+{{end}}
