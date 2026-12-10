@@ -29,7 +29,7 @@ On first start the mod writes `ModConfig/civsim.json` in the server's data folde
 | `MaxBatchSize` | `500` | Events per POST. A full batch flushes early. |
 | `MaxQueueSize` | `50000` | In-memory buffer while the backend is unreachable. The oldest events are dropped past this. |
 | `RequestTimeoutSeconds` | `10` | |
-| `PlayerSnapshotIntervalSeconds` | `60` | Periodic `player_snapshot` per online player. `0` turns it off. |
+| `PlayerSnapshotIntervalSeconds` | `5` | Periodic `player_snapshot` per online player. `0` turns it off. Frequent enough for live views; the backend stores only the latest sample per player per minute. |
 | `IncludeChatContent` | `false` | Include chat text in `chat_message` (otherwise only its length) |
 | `LogPayloads` | `false` | Log full batch JSON (debugging) |
 | `DisabledEvents` | `[]` | Event types to suppress, e.g. `["chat_message"]` |

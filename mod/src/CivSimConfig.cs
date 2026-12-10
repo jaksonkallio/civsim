@@ -37,8 +37,11 @@ public class CivSimConfig
 
     public int RequestTimeoutSeconds = 10;
 
-    /// <summary>How often a player_snapshot is emitted for each online player. 0 disables.</summary>
-    public int PlayerSnapshotIntervalSeconds = 60;
+    /// <summary>
+    /// How often a player_snapshot is emitted for each online player. 0 disables. Frequent enough
+    /// for live views; the backend stores only the latest sample per player per minute.
+    /// </summary>
+    public int PlayerSnapshotIntervalSeconds = 5;
 
     /// <summary>Include chat message text in chat_message events (otherwise only length).</summary>
     public bool IncludeChatContent = false;

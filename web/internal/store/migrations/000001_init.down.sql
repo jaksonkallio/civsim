@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS player_snapshots;
+DROP TABLE IF EXISTS server_lifecycle_events;
+DROP TABLE IF EXISTS player_respawns;
+DROP TABLE IF EXISTS player_deaths;
+DROP TABLE IF EXISTS player_leaves;
+DROP TABLE IF EXISTS player_joins;
+DROP TABLE IF EXISTS player_action_counts;
+DROP TABLE IF EXISTS ingested_events;
+DROP TABLE IF EXISTS world_players;
+DROP TABLE IF EXISTS players;
+DROP TABLE IF EXISTS worlds;
