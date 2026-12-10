@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"hash/fnv"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -14,16 +13,16 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/paths"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
 
 // chroniclePageSize is how many entries one page of the Chronicle shows.
 const chroniclePageSize = 60
 
-func chronicleURL(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/chronicle" }
+func chronicleURL(worldID string) string { return paths.Chronicle(worldID) }
 
 type chronicleData struct {
 	layout
@@ -169,189 +168,36 @@ func dayLabel(t, now time.Time) string {
 	}
 }
 
-// chronicleEntry tells one entry. ok is false for an entry this version of the site can't tell
-// (an accolade that no longer exists), which is left out.
+// chronicleEntry renders one entry. ok is false for an entry this version can't tell (an
+// accolade that no longer exists), which is left out.
 func (s *Site) chronicleEntry(world store.World, r store.ChronicleRecord) (chronicleEntry, bool) {
+	story, ok := chronicle.Tell(r, world)
+	if !ok {
+		return chronicleEntry{}, false
+	}
 	sum := sha256.Sum256([]byte(r.Key))
 	e := chronicleEntry{
 		ID:    "ch-" + hex.EncodeToString(sum[:6]),
+		Icon:  story.Icon,
+		Tone:  story.Tone,
+		Note:  story.Note,
 		Time:  r.At.In(s.loc).Format("15:04"),
 		Stamp: r.At.In(s.loc).Format("Monday, January 2, 2006 at 15:04"),
 	}
-	parts := map[string]prosePart{
-		"P": s.playerPart(world, r.PlayerName),
-		"O": s.playerPart(world, r.OtherName),
-	}
-	var variants []string
-
-	switch r.Kind {
-	case chronicle.KindWorldBegun:
-		e.Icon, e.Tone = "quill-ink", "glory"
-		parts["W"] = prosePart{Text: world.DisplayName()}
-		variants = []string{"Here begins the Chronicle of {W}."}
-
-	case chronicle.KindArrived:
-		e.Icon = "footprint"
-		variants = []string{
-			"{P} arrived in the realm.",
-			"{P} set foot in the realm for the first time.",
-			"A stranger named {P} wandered into the realm.",
-		}
-
-	case chronicle.KindDied:
-		e.Tone = "dire"
-		e.Icon, variants = deathProse(r)
-		parts["C"] = prosePart{Text: creatureName(r.Subject)}
-		parts["S"] = prosePart{Text: strings.ToLower(r.Subject)}
-
-	case chronicle.KindSlain:
-		e.Icon, e.Tone = "bloody-sword", "dire"
-		variants = []string{
-			"{O} slew {P}.",
-			"{P} fell by the hand of {O}.",
-			"{O} struck down {P}.",
-		}
-
-	case chronicle.KindFactionFounded, chronicle.KindFactionJoined:
+	var shield *heraldryView
+	if r.GroupUID != nil {
 		h := resolveHeraldry(store.GroupMember{PrimaryColor: r.PrimaryColor, SecondaryColor: r.SecondaryColor, Crest: r.Crest})
-		f := prosePart{Text: r.GroupName, URL: worldURL(world.WorldID)}
-		if r.GroupUID != nil {
-			f.URL += "#" + factionAnchor(*r.GroupUID)
-		}
-		if f.Text == "" {
-			f = prosePart{Text: "a faction"}
-		}
-		if h.HasShield() {
-			f.Shield = &h
-		}
-		parts["F"] = f
 		e.Style = h.Style()
-		if r.Kind == chronicle.KindFactionFounded {
-			e.Icon = "flying-flag"
-			variants = []string{"{P} founded {F}.", "{P} raised the banner of {F}."}
-		} else {
-			e.Icon = "shaking-hands"
-			variants = []string{"{P} joined {F}.", "{P} swore fealty to {F}.", "{P} took up the banner of {F}."}
+		if h.HasShield() {
+			shield = &h
 		}
-
-	case chronicle.KindAccoladeClaimed:
-		def, ok := accolades.ByKey(r.Subject)
-		if !ok {
-			return e, false
-		}
-		e.Icon, e.Tone = def.Icon, "glory"
-		parts["T"] = prosePart{Text: def.Title, URL: "/worlds/" + url.PathEscape(world.WorldID) + "/accolades"}
-		if r.OtherName != "" {
-			variants = []string{"{P} took the title of {T} from {O}.", "{P} wrested the title of {T} from {O}."}
-		} else {
-			variants = []string{"{P} became the realm's first {T}.", "{P} was named the first {T} of the realm."}
-		}
-		if r.Value != nil {
-			e.Note = def.Description + ": " + formatAccoladeValue(def, *r.Value, world)
-		}
-
-	case chronicle.KindMilestone:
-		if r.Value == nil {
-			return e, false
-		}
-		e.Tone = "glory"
-		parts["N"] = prosePart{Text: formatCount(int64(*r.Value))}
-		switch r.Subject {
-		case store.MilestoneHours:
-			e.Icon = "sands-of-time"
-			variants = []string{"{P} has spent {N} hours in the realm.", "{P} passed {N} hours in the realm."}
-		case store.MilestoneBlocksPlaced:
-			e.Icon = "stone-block"
-			variants = []string{"{P} has laid {N} blocks.", "{P} placed their {N}th block."}
-		default:
-			return e, false
-		}
-
-	default:
-		return e, false
 	}
-
-	e.Parts = expandProse(pickVariant(variants, r.Key), parts)
+	for _, p := range story.Parts {
+		part := prosePart{Text: p.Text, URL: p.Path}
+		if p.Faction {
+			part.Shield = shield
+		}
+		e.Parts = append(e.Parts, part)
+	}
 	return e, true
 }
-
-// deathProse picks the icon and phrasings for a death that wasn't at another player's hands.
-func deathProse(r store.ChronicleRecord) (icon string, variants []string) {
-	switch r.Detail {
-	case chronicle.DeathCreature:
-		return "skull-crack", []string{"{P} was slain by {C}.", "{P} fell to {C}.", "{P} was felled by {C}."}
-	case chronicle.DeathFall:
-		return "broken-bone", []string{"{P} fell to their death.", "{P} misjudged a long drop.", "{P} learned that the ground is unforgiving."}
-	case chronicle.DeathDrown:
-		return "drowning", []string{"{P} drowned.", "{P} was claimed by the waters."}
-	case chronicle.DeathFire:
-		return "fire-ring", []string{"{P} burned to death.", "{P} perished in flames."}
-	case chronicle.DeathHunger:
-		return "ribcage", []string{"{P} starved to death.", "{P} wasted away from hunger."}
-	case chronicle.DeathPoison:
-		return "poison-bottle", []string{"{P} succumbed to poison.", "{P} was poisoned."}
-	case chronicle.DeathOwnHand:
-		return "tombstone", []string{"{P} gave up the ghost.", "{P} sought a swift end."}
-	}
-	if r.Subject != "" {
-		return "tombstone", []string{"{P} perished ({S})."}
-	}
-	return "tombstone", []string{"{P} perished.", "{P} met their end."}
-}
-
-// pickVariant chooses a phrasing by the entry's key, so an entry reads the same on every render
-// while the Chronicle as a whole doesn't repeat itself.
-func pickVariant(variants []string, key string) string {
-	h := fnv.New32a()
-	h.Write([]byte(key))
-	return variants[h.Sum32()%uint32(len(variants))]
-}
-
-// expandProse fills a phrasing's {X} placeholders with parts.
-func expandProse(tpl string, parts map[string]prosePart) []prosePart {
-	var out []prosePart
-	for tpl != "" {
-		open := strings.IndexByte(tpl, '{')
-		if open < 0 {
-			out = append(out, prosePart{Text: tpl})
-			break
-		}
-		end := strings.IndexByte(tpl[open:], '}')
-		if end < 0 {
-			out = append(out, prosePart{Text: tpl})
-			break
-		}
-		if open > 0 {
-			out = append(out, prosePart{Text: tpl[:open]})
-		}
-		out = append(out, parts[tpl[open+1:open+end]])
-		tpl = tpl[open+end+1:]
-	}
-	return out
-}
-
-func (s *Site) playerPart(world store.World, name string) prosePart {
-	if name == "" {
-		return prosePart{Text: "someone"}
-	}
-	return prosePart{Text: name, URL: playerURL(world.WorldID, name)}
-}
-
-// creatureName turns a creature code into a phrase: "game:drifter-normal" is "a drifter",
-// "game:eidolon-immobile" "an eidolon". The variant suffixes (sex, age, colour) are dropped.
-func creatureName(code string) string {
-	if _, rest, ok := strings.Cut(code, ":"); ok {
-		code = rest
-	}
-	name, _, _ := strings.Cut(code, "-")
-	if name == "" {
-		return "something"
-	}
-	if strings.ContainsRune("aeiou", rune(name[0])) {
-		return "an " + name
-	}
-	return "a " + name
-}
-
-// factionAnchor is a faction's element id on the players page.
-func factionAnchor(groupUID int) string { return "faction-" + strconv.Itoa(groupUID) }

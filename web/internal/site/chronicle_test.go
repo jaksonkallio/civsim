@@ -119,30 +119,6 @@ func TestChronicleCursorRoundTrip(t *testing.T) {
 	}
 }
 
-func TestProse(t *testing.T) {
-	parts := map[string]prosePart{"P": {Text: "Alice", URL: "/a"}, "O": {Text: "Bob"}}
-	got := expandProse("{P} slew {O}.", parts)
-	want := []prosePart{{Text: "Alice", URL: "/a"}, {Text: " slew "}, {Text: "Bob"}, {Text: "."}}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("expandProse: got %v", got)
-	}
-	for code, want := range map[string]string{
-		"game:wolf-male":        "a wolf",
-		"game:eidolon-immobile": "an eidolon",
-		"drifter-deep":          "a drifter",
-		"":                      "something",
-	} {
-		if got := creatureName(code); got != want {
-			t.Errorf("creatureName(%q) = %q, want %q", code, got, want)
-		}
-	}
-	// The same entry always reads the same way.
-	v := []string{"a", "b", "c"}
-	if pickVariant(v, "death:e1") != pickVariant(v, "death:e1") {
-		t.Error("pickVariant isn't stable")
-	}
-}
-
 func TestDayLabel(t *testing.T) {
 	n := time.Date(2026, 12, 10, 0, 30, 0, 0, time.UTC)
 	for _, tc := range []struct {

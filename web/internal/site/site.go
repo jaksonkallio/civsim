@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +25,7 @@ import (
 	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
+	"github.com/jaksonkallio/civilization-simulator/web/internal/paths"
 	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
 )
 
@@ -92,8 +92,8 @@ func New(st Store, hub *live.Hub, trails *live.Trails, log *slog.Logger, loc *ti
 		"cause":        deathCause,
 		"pct":          func(v float64) string { return fmt.Sprintf("%.1f%%", v) },
 		"worldURL":     worldURL,
-		"accoladesURL": func(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/accolades" },
-		"mapURL":       func(worldID string) string { return "/worlds/" + url.PathEscape(worldID) + "/map" },
+		"accoladesURL": paths.Accolades,
+		"mapURL":       paths.Map,
 		"chronicleURL": chronicleURL,
 		"icon":         lookupIcon,
 		"iconAuthors":  iconAuthors,

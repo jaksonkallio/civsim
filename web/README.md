@@ -20,6 +20,8 @@ Nothing here needs cgo. `CGO_ENABLED=0` is only needed because this shell export
 | `LISTEN_ADDR` | `:8080` | |
 | `CIVSIM_API_KEY` | unset | When set, requests must send `Authorization: Bearer <key>`, which is the mod's `ApiKey` setting. Unset means no auth (a warning is logged). |
 | `DEBUG` | unset | Any value turns on debug logging (one line per batch). |
+| `CIVSIM_PUBLIC_URL` | unset | Where the site is reachable, e.g. `https://civsim.example.com`. Webhook messages link to it; unset, they carry no links. |
+| `CIVSIM_WEBHOOKS_FILE` | unset | A JSON file of webhooks to mirror new Chronicle entries to (see [Chronicle webhooks](#chronicle-webhooks)). |
 
 Point the mod at it by setting `"Endpoint": "http://<host>:8080/api/v1/events"` in the server's `ModConfig/civsim.json`.
 
@@ -62,6 +64,47 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 - **Titles are replayed.** Who held each accolade is decided by recomputing the standings as they were at fixed checkpoints (every 10 minutes on the clock, for intervals in which anyone was online), each replayed 2 minutes after it passes so late-arriving batches are counted. A title changing hands between checkpoints is chronicled at the checkpoint. Replaying a few weeks of history takes well under a minute. Two players trading a title back and forth are told once: after one takes it from the other, their further exchanges of it go unchronicled for 6 hours.
 - **It runs on its own goroutine,** prompted by ingest: new deaths, arrivals and memberships appear within a few seconds; titles within about 12 minutes. Open Chronicle pages update live.
 - **Not chronicled (yet):** leaving a faction, renaming one, and anything else the stats don't record over time.
+
+### Chronicle webhooks
+
+New Chronicle entries can be mirrored to webhooks: a Discord channel, or any endpoint that takes JSON. List them in the file named by `CIVSIM_WEBHOOKS_FILE` (it holds the webhook URLs, which are secrets, so keep it out of the repo):
+
+```json
+{"webhooks": [
+  {"name": "discord", "format": "discord", "url": "https://discord.com/api/webhooks/<id>/<token>",
+   "servers": ["main"], "kinds": ["slain", "accolade_claimed", "faction_founded"]},
+  {"name": "bot", "format": "json", "url": "https://example.com/civsim", "secret": "<random string>"}
+]}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Identifies the webhook in logs (its URL never is). Default `webhook N`. |
+| `url` | Where to POST. For Discord, the channel's webhook URL (channel settings → Integrations → Webhooks). |
+| `format` | `discord` (embeds, in Discord's format) or `json` (below). |
+| `servers` | Only entries from these servers (the mod's `ServerId`, so a webhook follows a server across world resets). Empty: all. |
+| `kinds` | Only these entry kinds: `world_begun`, `arrived`, `died`, `slain`, `faction_founded`, `faction_joined`, `accolade_claimed`, `milestone`. Empty: all. |
+| `username` | Discord only: who the messages appear from. Default `The Chronicle`. |
+| `secret` | JSON only: signs each payload (below). |
+
+**A mirror, not a record.** The Chronicle on the site is the record. Delivery is best-effort and nothing about it is stored:
+
+- Only entries the projector has **just written** are sent, never the Chronicle's history. A world's first projection and a rebuild after a version bump send nothing.
+- Only entries from the **last 5 minutes** are sent, so stats arriving late (e.g. buffered by the mod while this service was down) don't flood a channel when they land. This is judged against the entry's own time, which for deaths and arrivals comes from the game server's clock, so keep that clock in sync.
+- Each message is tried up to **5 times**, with exponential backoff (2s, 4s, 8s…). A rate limit waits as long as the server asks (Discord's `retry_after`). Any other 4xx (a deleted webhook) gives up at once. Retries live in memory, and each webhook's queue holds 100 messages, dropping the oldest when full.
+- Entries are batched up to 10 per message (Discord's embed limit). Discord messages escape Markdown in names and set `allowed_mentions` so a player named `@everyone` can't ping the channel.
+
+**JSON format.** Each POST is one batch:
+
+```json
+{"world": {"id": "<world uuid>", "server_id": "main", "name": "A new world", "url": "https://…/worlds/…/chronicle"},
+ "entries": [{"key": "death:<event id>", "kind": "slain", "occurred_at": "2026-12-10T17:06:13Z",
+              "text": "Aldric_Stone struck down Nyx_Thorn.", "icon": "bloody-sword", "emoji": "⚔️",
+              "player": {"uid": "…", "name": "Nyx_Thorn", "url": "https://…"},
+              "other_player": {"uid": "…", "name": "Aldric_Stone", "url": "https://…"}}]}
+```
+
+`key` is unique within the world and stable, so a receiver can use it to drop duplicates. Empty fields are left out: `note` (e.g. the value a title was won with), `faction` (`{"uid", "name", "url"}`, on faction entries), `subject`, `detail` and `value`. `player` is who the entry is about; `other_player` is a killer or a title's previous holder; `subject`, `detail` and `value` are as in `chronicle_entries`. With a `secret`, requests carry `X-Civsim-Timestamp` (Unix seconds) and `X-Civsim-Signature: sha256=<hex>`: the HMAC-SHA256, keyed by the secret, of the timestamp, a `.`, and the raw body. Check it with a constant-time comparison, and reject old timestamps to stop replays.
 
 Times display in the server's local timezone; set `TZ` (e.g. `TZ=America/Chicago`) to override.
 

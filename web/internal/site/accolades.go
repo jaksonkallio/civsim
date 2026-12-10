@@ -2,7 +2,6 @@ package site
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -63,22 +62,7 @@ type accoladeView struct {
 
 // formatAccoladeValue renders a value in the accolade's terms.
 func formatAccoladeValue(def accolades.Definition, v float64, world store.World) string {
-	switch def.Format {
-	case accolades.Distance:
-		return formatCount(int64(v)) + " blocks"
-	case accolades.NorthSouth:
-		return formatNorthSouth(v, world.SpawnZ)
-	case accolades.Depth:
-		return fmt.Sprintf("Y %d", int64(v))
-	case accolades.Hours:
-		return formatHours(int(v))
-	default:
-		unit := def.Unit
-		if v == 1 {
-			unit = def.UnitOne
-		}
-		return formatCount(int64(v)) + " " + unit
-	}
+	return def.FormatValue(v, world.SpawnZ)
 }
 
 type accoladesLive struct {
@@ -148,20 +132,6 @@ func (s *Site) accoladesStream(c *echo.Context) error {
 	})
 }
 
-// formatNorthSouth describes a Z coordinate the way a player would: how far north (-Z) or south
-// (+Z) of spawn it is, since the in-game HUD measures from spawn. Until the world's spawn is known
-// (it arrives with server_start) it falls back to the raw coordinate.
 func formatNorthSouth(z float64, spawnZ *float64) string {
-	if spawnZ == nil {
-		return fmt.Sprintf("Z %s", formatCount(int64(z)))
-	}
-	offset := int64(z - *spawnZ)
-	switch {
-	case offset < 0:
-		return formatCount(-offset) + " blocks north"
-	case offset > 0:
-		return formatCount(offset) + " blocks south"
-	default:
-		return "at spawn"
-	}
+	return accolades.FormatNorthSouth(z, spawnZ)
 }

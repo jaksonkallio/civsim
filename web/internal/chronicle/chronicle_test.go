@@ -182,9 +182,9 @@ func TestProjectionTellsTheStoryAndRebuildsIdentically(t *testing.T) {
 	ev.place(at(42), "alice", 20)
 	ev.post(t, st)
 
-	p := NewProjector(st, nil, slog.New(slog.DiscardHandler))
+	p := NewProjector(st, nil, nil, slog.New(slog.DiscardHandler))
 	p.now = func() time.Time { return at(120) }
-	if _, err := p.project(ctx, world); err != nil {
+	if _, _, err := p.project(ctx, world); err != nil {
 		t.Fatal(err)
 	}
 	got := chronicleOf(t, st)
@@ -229,8 +229,8 @@ func TestProjectionTellsTheStoryAndRebuildsIdentically(t *testing.T) {
 	}
 
 	// Projecting again finds nothing new.
-	if n, err := p.project(ctx, world); err != nil || n != 0 {
-		t.Errorf("second projection added %d entries (err %v), want none", n, err)
+	if n, _, err := p.project(ctx, world); err != nil || len(n) != 0 {
+		t.Errorf("second projection added %v (err %v), want none", n, err)
 	}
 
 	// The Chronicle is a projection: wiped and replayed from history by a fresh projector (as
@@ -238,9 +238,9 @@ func TestProjectionTellsTheStoryAndRebuildsIdentically(t *testing.T) {
 	if err := st.ResetChronicle(ctx, world, Version); err != nil {
 		t.Fatal(err)
 	}
-	fresh := NewProjector(st, nil, slog.New(slog.DiscardHandler))
+	fresh := NewProjector(st, nil, nil, slog.New(slog.DiscardHandler))
 	fresh.now = p.now
-	if _, err := fresh.project(ctx, world); err != nil {
+	if _, _, err := fresh.project(ctx, world); err != nil {
 		t.Fatal(err)
 	}
 	if rebuilt := chronicleOf(t, st); !reflect.DeepEqual(rebuilt, got) {
@@ -260,9 +260,9 @@ func TestProjectionCatchesUpIncrementallyAfterRestart(t *testing.T) {
 	ev.place(at(3), "alice", 5)
 	ev.post(t, st)
 
-	p := NewProjector(st, nil, slog.New(slog.DiscardHandler))
+	p := NewProjector(st, nil, nil, slog.New(slog.DiscardHandler))
 	p.now = func() time.Time { return at(15) } // the 10:10 checkpoint has settled
-	if _, err := p.project(ctx, world); err != nil {
+	if _, _, err := p.project(ctx, world); err != nil {
 		t.Fatal(err)
 	}
 
@@ -273,9 +273,9 @@ func TestProjectionCatchesUpIncrementallyAfterRestart(t *testing.T) {
 
 	// A new projector has no memory of who held what; it must recover it from the last checkpoint
 	// to see that Bob took Builder from Alice (rather than became the first Builder).
-	restarted := NewProjector(st, nil, slog.New(slog.DiscardHandler))
+	restarted := NewProjector(st, nil, nil, slog.New(slog.DiscardHandler))
 	restarted.now = func() time.Time { return at(60) }
-	if _, err := restarted.project(ctx, world); err != nil {
+	if _, _, err := restarted.project(ctx, world); err != nil {
 		t.Fatal(err)
 	}
 	var found bool
@@ -289,5 +289,46 @@ func TestProjectionCatchesUpIncrementallyAfterRestart(t *testing.T) {
 	}
 	if !found {
 		t.Error("Bob's Builder claim wasn't chronicled after the restart")
+	}
+}
+
+type recordingMirror struct{ keys []string }
+
+func (m *recordingMirror) ChronicleAdded(_ string, keys []string) { m.keys = append(m.keys, keys...) }
+
+// The mirror (webhooks) hears about new entries, but never about history: not a world's first
+// projection, and not a rebuild.
+func TestMirrorGetsOnlyNews(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	at := func(m int) time.Time { return base.Add(time.Duration(m) * time.Minute) }
+
+	var ev testEvents
+	ev.add("player_first_join", at(1), "alice", `{}`)
+	ev.post(t, st)
+
+	mirror := &recordingMirror{}
+	p := NewProjector(st, nil, mirror, slog.New(slog.DiscardHandler))
+	p.now = func() time.Time { return at(5) }
+	p.projectWorld(ctx, world)
+	if len(mirror.keys) != 0 {
+		t.Errorf("the first projection is history, but the mirror got %v", mirror.keys)
+	}
+
+	ev.add("player_death", at(6), "alice", `{"damage_source":"Fall","damage_type":"Gravity","pvp":false}`)
+	ev.post(t, st)
+	p.projectWorld(ctx, world)
+	if len(mirror.keys) != 1 || !strings.HasPrefix(mirror.keys[0], "death:") {
+		t.Errorf("the mirror should get the new death alone, got %v", mirror.keys)
+	}
+
+	mirror.keys = nil
+	if err := st.ResetChronicle(ctx, world, Version-1); err != nil { // as if built by an older version
+		t.Fatal(err)
+	}
+	p.projectWorld(ctx, world)
+	if len(mirror.keys) != 0 {
+		t.Errorf("a rebuild is history, but the mirror got %v", mirror.keys)
 	}
 }

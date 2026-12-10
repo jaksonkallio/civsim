@@ -185,21 +185,21 @@ type ChronicleEntry struct {
 	Value          *float64
 }
 
-// AddChronicleEntries stores entries, ignoring any whose key is already stored. It returns how
-// many were new.
-func (s *Store) AddChronicleEntries(ctx context.Context, worldID string, entries []ChronicleEntry) (int, error) {
-	added := 0
+// AddChronicleEntries stores entries, ignoring any whose key is already stored. It returns the
+// keys of those that were new.
+func (s *Store) AddChronicleEntries(ctx context.Context, worldID string, entries []ChronicleEntry) ([]string, error) {
+	var added []string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		n, err := addChronicleEntries(ctx, tx, worldID, entries)
-		added = n
+		var err error
+		added, err = addChronicleEntries(ctx, tx, worldID, entries)
 		return err
 	})
 	return added, err
 }
 
-func addChronicleEntries(ctx context.Context, tx pgx.Tx, worldID string, entries []ChronicleEntry) (int, error) {
+func addChronicleEntries(ctx context.Context, tx pgx.Tx, worldID string, entries []ChronicleEntry) ([]string, error) {
 	if len(entries) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	b := &pgx.Batch{}
 	for _, e := range entries {
@@ -207,18 +207,23 @@ func addChronicleEntries(ctx context.Context, tx pgx.Tx, worldID string, entries
 			INSERT INTO chronicle_entries
 				(world_id, entry_key, kind, occurred_at, player_uid, other_player_uid, group_uid, subject, detail, value)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-			ON CONFLICT (world_id, entry_key) DO NOTHING`,
+			ON CONFLICT (world_id, entry_key) DO NOTHING
+			RETURNING entry_key`,
 			worldID, e.Key, e.Kind, e.At, nullIfEmpty(e.PlayerUID), nullIfEmpty(e.OtherPlayerUID), e.GroupUID, e.Subject, e.Detail, e.Value)
 	}
 	br := tx.SendBatch(ctx, b)
-	added := 0
+	var added []string
 	for range entries {
-		tag, err := br.Exec()
-		if err != nil {
+		var key string
+		err := br.QueryRow().Scan(&key)
+		switch {
+		case err == nil:
+			added = append(added, key)
+		case errors.Is(err, pgx.ErrNoRows): // already stored
+		default:
 			br.Close()
-			return 0, fmt.Errorf("adding chronicle entry: %w", err)
+			return nil, fmt.Errorf("adding chronicle entry: %w", err)
 		}
-		added += int(tag.RowsAffected())
 	}
 	return added, br.Close()
 }
@@ -274,10 +279,10 @@ func (s *Store) ChronicleCheckpoints(ctx context.Context, worldID string, after 
 }
 
 // CommitAccoladeCheckpoint stores the entries from replaying one checkpoint and records it as
-// done, together, so a crash can't replay a checkpoint twice or skip one. It does nothing if the
-// projection was reset to another version meanwhile.
-func (s *Store) CommitAccoladeCheckpoint(ctx context.Context, worldID string, version int, at time.Time, entries []ChronicleEntry) (int, error) {
-	added := 0
+// done, together, so a crash can't replay a checkpoint twice or skip one. It returns the keys of the
+// new entries, and does nothing if the projection was reset to another version meanwhile.
+func (s *Store) CommitAccoladeCheckpoint(ctx context.Context, worldID string, version int, at time.Time, entries []ChronicleEntry) ([]string, error) {
+	var added []string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE chronicle_progress SET accolades_through = $3 WHERE world_id = $1 AND version = $2`,
 			worldID, version, at)
@@ -333,29 +338,20 @@ type ChronicleCursor struct {
 	Key string
 }
 
-// ListChronicle returns up to limit entries, newest first, older than before when it's set.
-func (s *Store) ListChronicle(ctx context.Context, worldID string, before *ChronicleCursor, limit int) ([]ChronicleRecord, error) {
-	var at *time.Time
-	var key string
-	if before != nil {
-		at, key = &before.At, before.Key
-	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT e.entry_key, e.kind, e.occurred_at,
-			coalesce(e.player_uid, ''), coalesce(p.name, ''), coalesce(e.other_player_uid, ''), coalesce(o.name, ''),
-			e.group_uid, coalesce(g.name, ''), coalesce(g.primary_color, ''), coalesce(g.secondary_color, ''),
-			coalesce(g.crest, ''), coalesce(g.motto, ''),
-			e.subject, e.detail, e.value
-		FROM chronicle_entries e
-		LEFT JOIN players p ON p.player_uid = e.player_uid
-		LEFT JOIN players o ON o.player_uid = e.other_player_uid
-		LEFT JOIN player_groups g ON g.world_id = e.world_id AND g.group_uid = e.group_uid
-		WHERE e.world_id = $1 AND ($2::timestamptz IS NULL OR (e.occurred_at, e.entry_key) < ($2, $3))
-		ORDER BY e.occurred_at DESC, e.entry_key DESC
-		LIMIT $4`, worldID, at, key, limit)
-	if err != nil {
-		return nil, fmt.Errorf("listing chronicle: %w", err)
-	}
+// chronicleRecordQuery selects entries with the names they mention; callers add the WHERE.
+const chronicleRecordQuery = `
+	SELECT e.entry_key, e.kind, e.occurred_at,
+		coalesce(e.player_uid, ''), coalesce(p.name, ''), coalesce(e.other_player_uid, ''), coalesce(o.name, ''),
+		e.group_uid, coalesce(g.name, ''), coalesce(g.primary_color, ''), coalesce(g.secondary_color, ''),
+		coalesce(g.crest, ''), coalesce(g.motto, ''),
+		e.subject, e.detail, e.value
+	FROM chronicle_entries e
+	LEFT JOIN players p ON p.player_uid = e.player_uid
+	LEFT JOIN players o ON o.player_uid = e.other_player_uid
+	LEFT JOIN player_groups g ON g.world_id = e.world_id AND g.group_uid = e.group_uid
+	WHERE e.world_id = $1 `
+
+func scanChronicleRecords(rows pgx.Rows) ([]ChronicleRecord, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (ChronicleRecord, error) {
 		var c ChronicleRecord
 		err := r.Scan(&c.Key, &c.Kind, &c.At, &c.PlayerUID, &c.PlayerName, &c.OtherPlayerUID, &c.OtherName,
@@ -363,4 +359,32 @@ func (s *Store) ListChronicle(ctx context.Context, worldID string, before *Chron
 			&c.Subject, &c.Detail, &c.Value)
 		return c, err
 	})
+}
+
+// ListChronicle returns up to limit entries, newest first, older than before when it's set.
+func (s *Store) ListChronicle(ctx context.Context, worldID string, before *ChronicleCursor, limit int) ([]ChronicleRecord, error) {
+	var at *time.Time
+	var key string
+	if before != nil {
+		at, key = &before.At, before.Key
+	}
+	rows, err := s.pool.Query(ctx, chronicleRecordQuery+`
+		AND ($2::timestamptz IS NULL OR (e.occurred_at, e.entry_key) < ($2, $3))
+		ORDER BY e.occurred_at DESC, e.entry_key DESC
+		LIMIT $4`, worldID, at, key, limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing chronicle: %w", err)
+	}
+	return scanChronicleRecords(rows)
+}
+
+// ChronicleRecordsByKey returns the entries with these keys, oldest first.
+func (s *Store) ChronicleRecordsByKey(ctx context.Context, worldID string, keys []string) ([]ChronicleRecord, error) {
+	rows, err := s.pool.Query(ctx, chronicleRecordQuery+`
+		AND e.entry_key = ANY($2)
+		ORDER BY e.occurred_at, e.entry_key`, worldID, keys)
+	if err != nil {
+		return nil, fmt.Errorf("chronicle records: %w", err)
+	}
+	return scanChronicleRecords(rows)
 }

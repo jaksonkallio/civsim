@@ -35,6 +35,12 @@ const (
 	KindMilestone       = "milestone"        // Subject is store.Milestone*; Value the threshold
 )
 
+// Kinds lists every entry kind.
+var Kinds = []string{
+	KindWorldBegun, KindArrived, KindDied, KindSlain, KindFactionFounded, KindFactionJoined,
+	KindAccoladeClaimed, KindMilestone,
+}
+
 // How a player died (Detail of KindDied).
 const (
 	DeathCreature = "creature"
@@ -75,9 +81,9 @@ type Store interface {
 	GetChronicleProgress(ctx context.Context, worldID string) (store.ChronicleProgress, bool, error)
 	ResetChronicle(ctx context.Context, worldID string, version int) error
 	UnchronicledFacts(ctx context.Context, worldID string, t store.MilestoneThresholds) (store.ChronicleFacts, error)
-	AddChronicleEntries(ctx context.Context, worldID string, entries []store.ChronicleEntry) (int, error)
+	AddChronicleEntries(ctx context.Context, worldID string, entries []store.ChronicleEntry) ([]string, error)
 	ChronicleCheckpoints(ctx context.Context, worldID string, after *time.Time, until time.Time, every time.Duration) ([]time.Time, error)
-	CommitAccoladeCheckpoint(ctx context.Context, worldID string, version int, at time.Time, entries []store.ChronicleEntry) (int, error)
+	CommitAccoladeCheckpoint(ctx context.Context, worldID string, version int, at time.Time, entries []store.ChronicleEntry) ([]string, error)
 	RivalryToldSince(ctx context.Context, worldID, kind, subject, a, b string, since time.Time) (bool, error)
 	AccoladeMetricsAsOf(ctx context.Context, worldID string, q store.MetricsQuery, asOf *time.Time) ([]store.PlayerMetrics, error)
 }
@@ -87,13 +93,21 @@ type Publisher interface {
 	ChronicleChanged(worldID string)
 }
 
+// Mirror is told the keys of entries as they are written, to copy them elsewhere (webhooks). It
+// isn't told about entries written while a world's Chronicle is being rebuilt: those are history,
+// not news. Implemented by webhook.Sender.
+type Mirror interface {
+	ChronicleAdded(worldID string, keys []string)
+}
+
 // Projector keeps every world's Chronicle up to date. Ingest tells it which worlds changed
 // (it implements ingest.Notifier); Run does the work on its own goroutine.
 type Projector struct {
-	store Store
-	pub   Publisher
-	log   *slog.Logger
-	now   func() time.Time
+	store  Store
+	pub    Publisher
+	mirror Mirror
+	log    *slog.Logger
+	now    func() time.Time
 
 	mu      sync.Mutex
 	changed map[string]time.Time // world -> when stats last arrived
@@ -103,8 +117,9 @@ type Projector struct {
 	champions map[string]map[string]string
 }
 
-func NewProjector(st Store, pub Publisher, log *slog.Logger) *Projector {
-	return &Projector{store: st, pub: pub, log: log, now: time.Now, changed: map[string]time.Time{}, champions: map[string]map[string]string{}}
+// NewProjector makes a projector. pub and mirror may be nil.
+func NewProjector(st Store, pub Publisher, mirror Mirror, log *slog.Logger) *Projector {
+	return &Projector{store: st, pub: pub, mirror: mirror, log: log, now: time.Now, changed: map[string]time.Time{}, champions: map[string]map[string]string{}}
 }
 
 // PlayersChanged implements ingest.Notifier: it marks the world for projection. It never blocks.
@@ -157,26 +172,35 @@ func (p *Projector) Run(ctx context.Context) {
 
 // projectWorld brings one world's Chronicle up to date.
 func (p *Projector) projectWorld(ctx context.Context, worldID string) {
-	added, err := p.project(ctx, worldID)
+	added, rebuilt, err := p.project(ctx, worldID)
 	if err != nil && ctx.Err() == nil {
 		p.log.Error("chronicle: projecting", "world_id", worldID, "err", err)
 	}
-	if added > 0 && p.pub != nil {
+	if len(added) == 0 {
+		return
+	}
+	if p.pub != nil {
 		p.pub.ChronicleChanged(worldID)
+	}
+	if p.mirror != nil && !rebuilt {
+		p.mirror.ChronicleAdded(worldID, added)
 	}
 }
 
-func (p *Projector) project(ctx context.Context, worldID string) (int, error) {
+// project brings a world's Chronicle up to date, returning the keys of the entries it added.
+// rebuilt is true when it started the world's Chronicle over, so everything added is history.
+func (p *Projector) project(ctx context.Context, worldID string) (added []string, rebuilt bool, err error) {
 	progress, ok, err := p.store.GetChronicleProgress(ctx, worldID)
 	if err != nil {
-		return 0, err
+		return nil, false, err
 	}
 	if !ok || progress.Version != Version {
+		rebuilt = true
 		if ok {
 			p.log.Info("chronicle: rebuilding for a new projection version", "world_id", worldID, "from", progress.Version, "to", Version)
 		}
 		if err := p.store.ResetChronicle(ctx, worldID, Version); err != nil {
-			return 0, err
+			return nil, rebuilt, err
 		}
 		progress = store.ChronicleProgress{Version: Version}
 		delete(p.champions, worldID)
@@ -184,23 +208,23 @@ func (p *Projector) project(ctx context.Context, worldID string) (int, error) {
 
 	facts, err := p.store.UnchronicledFacts(ctx, worldID, Thresholds)
 	if err != nil {
-		return 0, err
+		return nil, rebuilt, err
 	}
-	added, err := p.store.AddChronicleEntries(ctx, worldID, FromFacts(facts))
+	added, err = p.store.AddChronicleEntries(ctx, worldID, FromFacts(facts))
 	if err != nil {
-		return added, err
+		return added, rebuilt, err
 	}
 
-	n, err := p.replayAccolades(ctx, worldID, progress.AccoladesThrough)
-	return added + n, err
+	titles, err := p.replayAccolades(ctx, worldID, progress.AccoladesThrough)
+	return append(added, titles...), rebuilt, err
 }
 
 // replayAccolades decides the standings at each settled checkpoint since through, chronicling
-// every title that changed hands.
-func (p *Projector) replayAccolades(ctx context.Context, worldID string, through *time.Time) (int, error) {
+// every title that changed hands. It returns the keys of the entries it added.
+func (p *Projector) replayAccolades(ctx context.Context, worldID string, through *time.Time) ([]string, error) {
 	checkpoints, err := p.store.ChronicleCheckpoints(ctx, worldID, through, p.now().Add(-Settle), CheckpointEvery)
 	if err != nil || len(checkpoints) == 0 {
-		return 0, err
+		return nil, err
 	}
 	champions, ok := p.champions[worldID]
 	if !ok {
@@ -209,7 +233,7 @@ func (p *Projector) replayAccolades(ctx context.Context, worldID string, through
 		if through != nil {
 			standings, err := p.standings(ctx, worldID, *through)
 			if err != nil {
-				return 0, err
+				return nil, err
 			}
 			for _, s := range standings {
 				if s.Champion != nil {
@@ -223,7 +247,7 @@ func (p *Projector) replayAccolades(ctx context.Context, worldID string, through
 	if len(checkpoints) > 50 {
 		p.log.Info("chronicle: replaying title history", "world_id", worldID, "checkpoints", len(checkpoints))
 	}
-	added := 0
+	var added []string
 	for _, cp := range checkpoints {
 		standings, err := p.standings(ctx, worldID, cp)
 		if err != nil {
@@ -258,7 +282,7 @@ func (p *Projector) replayAccolades(ctx context.Context, worldID string, through
 			delete(p.champions, worldID)
 			return added, err
 		}
-		added += n
+		added = append(added, n...)
 	}
 	return added, nil
 }
