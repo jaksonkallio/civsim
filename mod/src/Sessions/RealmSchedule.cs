@@ -6,9 +6,6 @@ namespace CivSim.Sessions;
 /// <summary>A span of time when the realm is open. Times are UTC; End is exclusive.</summary>
 public sealed record SessionWindow(DateTime Start, DateTime End);
 
-/// <summary>One recurring session: when it starts and how long it lasts.</summary>
-public sealed record SessionSchedule(CronExpression Cron, TimeSpan Duration);
-
 /// <summary>Where the realm stands at a moment.</summary>
 public enum RealmPhase
 {
@@ -31,8 +28,8 @@ public sealed record RealmState(RealmPhase Phase, DateTime? ClosesAt, DateTime? 
 
 /// <summary>
 /// When the realm is open to players: optional bounds (no session before Start or past End) and
-/// any number of recurring sessions, each a cron expression for its start plus a duration, read
-/// in the realm's time zone. Overlapping sessions merge into one, and a session running past End
+/// any number of recurring sessions, each a set of days, a start time and a duration, read in the
+/// realm's time zone. Overlapping sessions merge into one, and a session running past End
 /// is cut short there.
 ///
 /// With no schedules the realm is open throughout its bounds, and with no bounds either it is
@@ -84,7 +81,7 @@ public sealed class RealmSchedule
             var s = c.Schedules![i];
             try
             {
-                schedules.Add(new SessionSchedule(CronExpression.Parse(s.Cron), ParseDuration(s.Duration)));
+                schedules.Add(SessionSchedule.FromConfig(s));
             }
             catch (FormatException e)
             {
@@ -121,18 +118,14 @@ public sealed class RealmSchedule
             var lastDay = DateOnly.FromDateTime(to).AddDays(1);
             foreach (var schedule in Schedules)
             {
-                var times = schedule.Cron.TimesOfDay().ToList();
                 for (var day = firstDay; day <= lastDay; day = day.AddDays(1))
                 {
-                    if (!schedule.Cron.MatchesDate(day)) continue;
-                    foreach (var time in times)
-                    {
-                        var local = day.ToDateTime(time, DateTimeKind.Unspecified);
-                        // A start that falls in a daylight-saving gap never happens that day.
-                        if (Zone.IsInvalidTime(local)) continue;
-                        var start = TimeZoneInfo.ConvertTimeToUtc(local, Zone);
-                        windows.Add(new SessionWindow(start, start + schedule.Duration));
-                    }
+                    if (!schedule.RunsOn(day)) continue;
+                    var local = day.ToDateTime(schedule.At, DateTimeKind.Unspecified);
+                    // A start that falls in a daylight-saving gap never happens that day.
+                    if (Zone.IsInvalidTime(local)) continue;
+                    var start = TimeZoneInfo.ConvertTimeToUtc(local, Zone);
+                    windows.Add(new SessionWindow(start, start + schedule.Duration));
                 }
             }
         }
@@ -173,7 +166,7 @@ public sealed class RealmSchedule
     public string FormatLocal(DateTime utc)
     {
         var local = TimeZoneInfo.ConvertTimeFromUtc(utc, Zone);
-        return local.ToString("dddd, MMMM d", CultureInfo.InvariantCulture) + " at " + CronExpression.FormatTime(TimeOnly.FromDateTime(local));
+        return local.ToString("dddd, MMMM d", CultureInfo.InvariantCulture) + " at " + SessionSchedule.FormatTime(TimeOnly.FromDateTime(local));
     }
 
     /// <summary>A duration in words, e.g. "4 hours", "1 hour 30 minutes".</summary>

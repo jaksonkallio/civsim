@@ -188,7 +188,7 @@ public sealed class SessionGate
         }
         foreach (var sch in s.Schedules)
         {
-            lines.Add($"Schedule: {sch.Cron.Describe()}, for {RealmSchedule.FormatDuration(sch.Duration)}");
+            lines.Add($"Schedule: {sch.Describe()}, for {RealmSchedule.FormatDuration(sch.Duration)}");
         }
         return string.Join("\n", lines);
     }
@@ -211,9 +211,12 @@ public sealed class SessionGate
             data["ends_at"] = s.End;
             data["schedules"] = s.Schedules.Select(x => new Dictionary<string, object?>
             {
-                ["cron"] = x.Cron.Source,
+                // Monday first, as in Describe.
+                ["days_of_week"] = x.DaysOfWeek.OrderBy(d => ((int)d + 6) % 7).Select(d => d.ToString()[..3].ToUpperInvariant()).ToList(),
+                ["days_of_month"] = x.DaysOfMonth.Order().ToList(),
+                ["at"] = x.At.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
                 ["duration_minutes"] = (int)x.Duration.TotalMinutes,
-                ["description"] = x.Cron.Describe(),
+                ["description"] = x.Describe(),
             }).ToList();
             data["sessions"] = s.Windows(now, now + ReportAhead).Take(ReportMaxSessions).Select(w => new Dictionary<string, object?>
             {

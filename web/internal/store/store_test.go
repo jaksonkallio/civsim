@@ -561,7 +561,7 @@ func TestRealmSchedule(t *testing.T) {
 		n++
 		data := `{"realm":` + name + `,"enforced":true,"time_zone":"America/Chicago",` +
 			`"starts_at":"2026-12-01T06:00:00Z","ends_at":"2027-01-01T06:00:00Z",` +
-			`"schedules":[{"cron":"0 19 * * MON,TUE","duration_minutes":240,"description":"Mondays and Tuesdays at 7:00 PM"}],` +
+			`"schedules":[{"days_of_week":["MON","TUE"],"days_of_month":[],"at":"19:00","duration_minutes":240,"description":"Mondays and Tuesdays at 7:00 PM"}],` +
 			`"sessions":[` + sessions + `]}`
 		if code, resp := post(t, st, batch(world, event(fmt.Sprintf("r%d", n), "realm_schedule", at, "", data))); code != http.StatusOK {
 			t.Fatalf("post: %d %s", code, resp)

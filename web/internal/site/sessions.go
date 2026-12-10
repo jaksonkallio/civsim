@@ -181,7 +181,6 @@ type sessionsData struct {
 type scheduleView struct {
 	Description string
 	Length      string
-	Cron        string
 }
 
 type sessionView struct {
@@ -243,7 +242,7 @@ func (d *sessionsData) fill(rs store.RealmSchedule, now time.Time, loc *time.Loc
 		d.Bounds = until
 	}
 	for _, sc := range rs.Schedules {
-		d.Schedules = append(d.Schedules, scheduleView{Description: sc.Description, Length: formatLength(sc.Duration), Cron: sc.Cron})
+		d.Schedules = append(d.Schedules, scheduleView{Description: sc.Description, Length: formatLength(sc.Duration)})
 	}
 
 	var past []sessionView

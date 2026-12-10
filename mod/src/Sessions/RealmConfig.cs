@@ -9,7 +9,7 @@ public class RealmConfig
     /// <summary>The playthrough's name, e.g. "December 2026". The stats site shows it in place of the world name.</summary>
     public string Name = "";
 
-    /// <summary>IANA time zone the schedule's cron expressions and dates are read in, e.g. "America/Chicago".</summary>
+    /// <summary>IANA time zone the schedules and dates are read in, e.g. "America/Chicago".</summary>
     public string TimeZone = "UTC";
 
     /// <summary>No session before this: a date ("2026-12-01", midnight local), a local time, or an instant with an offset. Empty: no bound.</summary>
@@ -42,8 +42,18 @@ public class RealmConfig
 
 public class SessionScheduleConfig
 {
-    /// <summary>When sessions start: five-field cron (minute hour day-of-month month day-of-week), e.g. "0 19 * * MON,TUE".</summary>
-    public string Cron = "";
+    /// <summary>
+    /// Days of the week the session runs: "MON" or "Monday". A day counts if it's in this list or
+    /// in DaysOfMonth; with neither set, every day. Null in code so the config loader replaces it
+    /// rather than appending.
+    /// </summary>
+    public List<string>? DaysOfWeek;
+
+    /// <summary>Days of the month the session runs, 1 to 31.</summary>
+    public List<int>? DaysOfMonth;
+
+    /// <summary>When the session starts, as a 24-hour local time, e.g. "19:00".</summary>
+    public string At = "";
 
     /// <summary>How long each session lasts, e.g. "4h" or "1h30m".</summary>
     public string Duration = "";

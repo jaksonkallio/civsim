@@ -1,4 +1,4 @@
-# civsim mod
+| `Schedules` | `[]` | Recurring sessions. Each runs on `DaysOfWeek` (`"MON"` or `"Monday"`) and/or `DaysOfMonth` (1 to 31): a day in either list counts, and with neither, every day does. `At` is when it starts, as a 24-hour time (`"19:00"`), and `Duration` is how long it lasts (`4h`, `90m`, `1h30m`). For several start times a day, add a schedule for each. Overlapping sessions merge into one. |# civsim mod
 
 A server-only Vintage Story mod. It hooks into game events and POSTs them in batches to the
 Civilization Simulator backend (`../web`). Clients don't need to install it.
@@ -48,9 +48,9 @@ The `Realm` section names the playthrough and sets when it's open. Players can o
   "Start": "2026-12-01",
   "End": "2027-01-01",
   "Schedules": [
-    { "Cron": "0 19 * * MON,TUE", "Duration": "4h" },
-    { "Cron": "0 15 * * SAT", "Duration": "8h" },
-    { "Cron": "0 19 29-31 * *", "Duration": "4h" }
+    { "DaysOfWeek": ["MON", "TUE"], "At": "19:00", "Duration": "4h" },
+    { "DaysOfWeek": ["SAT"], "At": "15:00", "Duration": "8h" },
+    { "DaysOfMonth": [29, 30, 31], "At": "19:00", "Duration": "4h" }
   ],
   "WarnMinutesBefore": [15, 5, 1]
 }
@@ -62,10 +62,10 @@ The `Realm` section names the playthrough and sets when it's open. Players can o
 | `TimeZone` | `"UTC"` | IANA time zone the schedules and dates are read in. On NixOS the server needs `TZDIR` set (e.g. to `/etc/zoneinfo`) for .NET to find the zone database. |
 | `Start` | `""` | No session before this. A date (`2026-12-01`, meaning midnight in `TimeZone`), a local time (`2026-12-01T19:00`), or an instant with an offset (`2026-12-01T19:00:00-06:00`). Empty means no bound. |
 | `End` | `""` | No session runs past this; a session that would is cut short. Same forms as `Start`, and exclusive: `2027-01-01` means the realm runs through December 31. |
-| `Schedules` | `[]` | Recurring sessions. `Cron` is when each one starts, as a standard five-field cron expression (`minute hour day-of-month month day-of-week`; names like `MON` and `DEC` work). `Duration` is how long it lasts: `4h`, `90m`, `1h30m`. Overlapping sessions merge into one. As in classic cron, if both the day of month and the day of week are restricted, a day matching either one counts. |
+| `Schedules` | `[]` | Recurring sessions. Each runs on `DaysOfWeek` (`"MON"` or `"Monday"`) and/or `DaysOfMonth` (1 to 31): a day in either list counts, and with neither, every day does. `At` is when it starts, as a 24-hour time (`"19:00"`), and `Duration` is how long it lasts (`4h`, `90m`, `1h30m`). For several start times a day, add a schedule for each. Overlapping sessions merge into one. |
 | `WarnMinutesBefore` | `[15, 5, 1]` | When to warn players before a session ends. `[]` turns warnings off. |
 
-With no schedules the realm is open throughout its bounds, and with no bounds either (the default), it's always open and nothing is enforced. If the section is invalid (an unknown time zone, a bad cron expression), the server log says what's wrong and **the realm stays open**, so a typo can't lock everyone out.
+With no schedules the realm is open throughout its bounds, and with no bounds either (the default), it's always open and nothing is enforced. If the section is invalid (an unknown time zone, a day that doesn't exist), the server log says what's wrong and **the realm stays open**, so a typo can't lock everyone out.
 
 A player first created while the realm is closed is turned away like anyone else, and their `player_first_join` waits until their first join during a session. Anyone can type `/realm` in game to see whether the realm is open, its next sessions, and its schedule.
 
@@ -145,7 +145,7 @@ Notes:
 | `block_broken` | ✓ | `block_code`, `held_item_code` (whatever was in hand, not necessarily a tool) |
 | `chat_message` | ✓ | `channel_id`, `length`, `message` (only with `IncludeChatContent`). Both are for the typed text only, without the game's `<strong>Name:</strong>` prefix. |
 | `player_snapshot` | ✓ | `game_mode`, `health`, `max_health`, `saturation`, `groups` (sent periodically). `groups` is the player's current group memberships, `[{"uid": 3, "name": "The Iron Pact", "level": "owner", "primary_color": "gules", "secondary_color": "or", "crest": "swords", "motto": "Steel before silver"}]`, where `level` is `owner`, `op` or `member`, and the heraldry fields (set with `/faction`) are omitted when unset. It's an empty list when the player is in no group. |
-| `realm_schedule` | none | Sent at startup and hourly. `realm` (the configured name, or null), `enforced` (false when there's no schedule or it's invalid), `time_zone`, `starts_at`, `ends_at`, `schedules` `[{"cron": "0 19 * * MON,TUE", "duration_minutes": 240, "description": "Mondays and Tuesdays at 7:00 PM"}]`, and `sessions` `[{"starts_at": …, "ends_at": …}]`: the running and coming sessions for the next six weeks, merged and cut to the bounds. Fields after `enforced` are omitted when the config is invalid. |
+| `realm_schedule` | none | Sent at startup and hourly. `realm` (the configured name, or null), `enforced` (false when there's no schedule or it's invalid), `time_zone`, `starts_at`, `ends_at`, `schedules` `[{"days_of_week": ["MON", "TUE"], "days_of_month": [], "at": "19:00", "duration_minutes": 240, "description": "Mondays and Tuesdays at 7:00 PM"}]`, and `sessions` `[{"starts_at": …, "ends_at": …}]`: the running and coming sessions for the next six weeks, merged and cut to the bounds. Fields after `enforced` are omitted when the config is invalid. |
 
 `damage_source` and `damage_type` are the game's `EnumDamageSource` and `EnumDamageType` names
 (`Player`, `Entity`, `Fall`, `Drown`, …; `BluntAttack`, `PiercingAttack`, `Fire`, …).

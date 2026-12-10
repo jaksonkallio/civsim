@@ -27,8 +27,8 @@ func decemberRealm() store.RealmSchedule {
 		ReportedAt: now.Add(-10 * time.Minute), Enforced: true, TimeZone: "America/Chicago",
 		StartsAt: ptr(utc(time.December, 1, 6)), EndsAt: ptr(utc(time.January, 1, 6)),
 		Schedules: []store.RealmScheduleEntry{
-			{Cron: "0 19 * * MON,TUE", Duration: 4 * time.Hour, Description: "Mondays and Tuesdays at 7:00 PM"},
-			{Cron: "0 15 * * SAT", Duration: 8 * time.Hour, Description: "Saturdays at 3:00 PM"},
+			{Duration: 4 * time.Hour, Description: "Mondays and Tuesdays at 7:00 PM"},
+			{Duration: 8 * time.Hour, Description: "Saturdays at 3:00 PM"},
 		},
 		Sessions: []store.RealmSession{
 			session(utc(time.December, 8, 1), utc(time.December, 8, 5)),    // Mon Dec 7, 7-11 PM
@@ -129,7 +129,7 @@ func TestSessionsPage(t *testing.T) {
 	for _, want := range []string{
 		`aria-current="page">Sessions</a>`, `class="panel realm-now resting"`, "<h2>Resting</h2>",
 		"Sat, Dec 12", "3:00 PM – 11:00 PM CST", "8 hours", "Mon, Dec 14", "7:00 PM – 11:00 PM CST",
-		"from December 1, 2026 through December 31, 2026", "Mondays and Tuesdays at 7:00 PM, for 4 hours", "0 19 * * MON,TUE",
+		"from December 1, 2026 through December 31, 2026", "Mondays and Tuesdays at 7:00 PM, for 4 hours",
 		"America/Chicago (CST)", "Past sessions", "1 held", "Mon, Dec 7",
 	} {
 		if !strings.Contains(body, want) {

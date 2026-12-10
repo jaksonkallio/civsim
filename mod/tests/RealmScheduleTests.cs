@@ -3,91 +3,116 @@ using Xunit;
 
 namespace CivSim.Tests;
 
-public class CronExpressionTests
+/// <summary>Builders for schedule configs, as they'd be written in civsim.json.</summary>
+internal static class Schedules
 {
-    [Theory]
-    [InlineData("0 19 * *")]
-    [InlineData("0 19 * * * *")]
-    [InlineData("60 19 * * *")]
-    [InlineData("0 24 * * *")]
-    [InlineData("0 19 0 * *")]
-    [InlineData("0 19 * 13 *")]
-    [InlineData("0 19 * * 8")]
-    [InlineData("0 19 * * FUNDAY")]
-    [InlineData("0 19-17 * * *")]
-    [InlineData("*/0 * * * *")]
-    [InlineData("")]
-    public void RejectsInvalidExpressions(string expr) => Assert.Throws<FormatException>(() => CronExpression.Parse(expr));
+    public static SessionScheduleConfig Weekly(string days, string at, string duration) =>
+        new() { DaysOfWeek = days.Split(',').ToList(), At = at, Duration = duration };
+
+    public static SessionScheduleConfig Monthly(string days, string at, string duration) =>
+        new() { DaysOfMonth = days.Split(',').Select(int.Parse).ToList(), At = at, Duration = duration };
+
+    public static SessionScheduleConfig Daily(string at, string duration) => new() { At = at, Duration = duration };
+}
+
+public class SessionScheduleTests
+{
+    private static SessionSchedule Parse(SessionScheduleConfig c) => SessionSchedule.FromConfig(c);
 
     [Fact]
-    public void WeekdaysByName()
+    public void DaysOfWeekByShortOrFullName()
     {
-        var c = CronExpression.Parse("0 19 * * MON,TUE");
-        Assert.True(c.MatchesDate(new DateOnly(2026, 12, 7)));  // Monday
-        Assert.True(c.MatchesDate(new DateOnly(2026, 12, 8)));  // Tuesday
-        Assert.False(c.MatchesDate(new DateOnly(2026, 12, 9))); // Wednesday
-        Assert.Equal(new[] { new TimeOnly(19, 0) }, c.TimesOfDay());
+        var s = Parse(Schedules.Weekly("MON,tuesday", "19:00", "4h"));
+        Assert.True(s.RunsOn(new DateOnly(2026, 12, 7)));  // Monday
+        Assert.True(s.RunsOn(new DateOnly(2026, 12, 8)));  // Tuesday
+        Assert.False(s.RunsOn(new DateOnly(2026, 12, 9))); // Wednesday
+        Assert.Equal(new TimeOnly(19, 0), s.At);
+        Assert.Equal(TimeSpan.FromHours(4), s.Duration);
     }
 
     [Fact]
-    public void SundayIsZeroOrSeven()
+    public void DaysOfMonth()
     {
-        var sunday = new DateOnly(2026, 12, 6);
-        Assert.True(CronExpression.Parse("0 0 * * 0").MatchesDate(sunday));
-        Assert.True(CronExpression.Parse("0 0 * * 7").MatchesDate(sunday));
-        Assert.True(CronExpression.Parse("0 0 * * 5-7").MatchesDate(sunday));
+        var s = Parse(Schedules.Monthly("29,30,31", "19:00", "4h"));
+        Assert.True(s.RunsOn(new DateOnly(2026, 12, 30)));
+        Assert.False(s.RunsOn(new DateOnly(2026, 12, 28)));
+        Assert.False(s.RunsOn(new DateOnly(2027, 2, 28)));
     }
 
     [Fact]
-    public void RestrictedDayOfMonthAndWeekdayMatchEither()
+    public void BothKindsOfDayMatchEither()
     {
-        var c = CronExpression.Parse("0 0 13 * FRI");
-        Assert.True(c.MatchesDate(new DateOnly(2026, 12, 13)));  // a Sunday, but the 13th
-        Assert.True(c.MatchesDate(new DateOnly(2026, 12, 4)));   // a Friday
-        Assert.False(c.MatchesDate(new DateOnly(2026, 12, 5)));
+        var s = Parse(new SessionScheduleConfig { DaysOfWeek = new() { "FRI" }, DaysOfMonth = new() { 13 }, At = "0:00", Duration = "1h" });
+        Assert.True(s.RunsOn(new DateOnly(2026, 12, 13))); // a Sunday, but the 13th
+        Assert.True(s.RunsOn(new DateOnly(2026, 12, 4)));  // a Friday
+        Assert.False(s.RunsOn(new DateOnly(2026, 12, 5)));
     }
 
     [Fact]
-    public void StarredFieldDoesNotRestrictTheDay()
+    public void NoDaysMeansEveryDay()
     {
-        // "*/2" in the day of week still counts as unrestricted, as in classic cron.
-        var c = CronExpression.Parse("0 0 1 * */2");
-        Assert.True(c.MatchesDate(new DateOnly(2026, 12, 1)));
-        Assert.False(c.MatchesDate(new DateOnly(2026, 12, 6))); // a Sunday, but not the 1st
-    }
-
-    [Fact]
-    public void RangesStepsAndMonths()
-    {
-        var c = CronExpression.Parse("0,30 18-22/2 29-31 DEC *");
-        Assert.Equal(new[] { 18, 20, 22 }, c.TimesOfDay().Select(t => t.Hour).Distinct());
-        Assert.Equal(6, c.TimesOfDay().Count());
-        Assert.True(c.MatchesDate(new DateOnly(2026, 12, 30)));
-        Assert.False(c.MatchesDate(new DateOnly(2026, 11, 30)));
-        Assert.False(c.MatchesDate(new DateOnly(2026, 12, 28)));
+        var s = Parse(Schedules.Daily("12:30", "1h"));
+        Assert.True(s.RunsOn(new DateOnly(2026, 12, 5)));
+        Assert.True(s.RunsOn(new DateOnly(2026, 12, 6)));
     }
 
     [Theory]
-    [InlineData("0 19 * * MON,TUE", "Mondays and Tuesdays at 7:00 PM")]
-    [InlineData("0 15 * * SAT", "Saturdays at 3:00 PM")]
-    [InlineData("0 19 29-31 * *", "Days 29, 30 and 31 of the month at 7:00 PM")]
-    [InlineData("30 12 * * *", "Every day at 12:30 PM")]
-    [InlineData("0 9,21 1 * *", "Day 1 of the month at 9:00 AM and 9:00 PM")]
-    [InlineData("0 18 * DEC FRI", "Fridays at 6:00 PM in December")]
-    [InlineData("0 0 13 * FRI", "Fridays, and day 13 of the month at 12:00 AM")]
-    [InlineData("*/5 * * * *", "*/5 * * * *")]
-    public void Describes(string expr, string text) => Assert.Equal(text, CronExpression.Parse(expr).Describe());
+    [InlineData("DaysOfWeek", "FUNDAY")]
+    [InlineData("DaysOfWeek", "")]
+    [InlineData("DaysOfMonth", "0")]
+    [InlineData("DaysOfMonth", "32")]
+    [InlineData("At", "7pm")]
+    [InlineData("At", "24:00")]
+    [InlineData("At", "")]
+    [InlineData("Duration", "four hours")]
+    public void RejectsInvalidConfig(string field, string value)
+    {
+        var c = Schedules.Daily("19:00", "4h");
+        switch (field)
+        {
+            case "DaysOfWeek": c.DaysOfWeek = new() { value }; break;
+            case "DaysOfMonth": c.DaysOfMonth = new() { int.Parse(value) }; break;
+            case "At": c.At = value; break;
+            case "Duration": c.Duration = value; break;
+        }
+        var e = Assert.Throws<FormatException>(() => Parse(c));
+        Assert.Contains(field, e.Message);
+    }
+
+    [Fact]
+    public void DescribesWeekdaysMondayFirst() =>
+        Assert.Equal("Mondays, Saturdays and Sundays at 7:00 PM", Parse(Schedules.Weekly("SUN,SAT,MON", "19:00", "4h")).Describe());
+
+    [Fact]
+    public void DescribesDaysOfMonth() =>
+        Assert.Equal("Days 29, 30 and 31 of the month at 7:00 PM", Parse(Schedules.Monthly("31,29,30", "19:00", "4h")).Describe());
+
+    [Fact]
+    public void DescribesOneDayOfMonth() =>
+        Assert.Equal("Day 1 of the month at 9:00 AM", Parse(Schedules.Monthly("1", "9:00", "4h")).Describe());
+
+    [Fact]
+    public void DescribesEveryDay()
+    {
+        Assert.Equal("Every day at 12:30 PM", Parse(Schedules.Daily("12:30", "1h")).Describe());
+        Assert.Equal("Every day at 12:00 AM", Parse(Schedules.Weekly("MON,TUE,WED,THU,FRI,SAT,SUN", "00:00", "1h")).Describe());
+    }
+
+    [Fact]
+    public void DescribesBothKindsOfDay() =>
+        Assert.Equal("Fridays, and day 13 of the month at 6:00 PM",
+            Parse(new SessionScheduleConfig { DaysOfWeek = new() { "FRI" }, DaysOfMonth = new() { 13 }, At = "18:00", Duration = "1h" }).Describe());
 }
 
 public class RealmScheduleTests
 {
     private static RealmSchedule December() => RealmSchedule.FromConfig(Config(
         "2026-12-01", "2027-01-01",
-        ("0 19 * * MON,TUE", "4h"),
-        ("0 15 * * SAT", "8h"),
-        ("0 19 29-31 * *", "4h")));
+        Schedules.Weekly("MON,TUE", "19:00", "4h"),
+        Schedules.Weekly("SAT", "15:00", "8h"),
+        Schedules.Monthly("29,30,31", "19:00", "4h")));
 
-    private static RealmConfig Config(string start, string end, params (string Cron, string Duration)[] schedules)
+    private static RealmConfig Config(string start, string end, params SessionScheduleConfig[] schedules)
     {
         var c = new RealmConfig
         {
@@ -95,7 +120,7 @@ public class RealmScheduleTests
             TimeZone = "America/Chicago",
             Start = start,
             End = end,
-            Schedules = schedules.Select(s => new SessionScheduleConfig { Cron = s.Cron, Duration = s.Duration }).ToList(),
+            Schedules = schedules.ToList(),
         };
         c.Sanitize();
         return c;
@@ -128,7 +153,7 @@ public class RealmScheduleTests
     [Fact]
     public void SessionsAreCutAtTheEnd()
     {
-        var s = RealmSchedule.FromConfig(Config("2026-12-01", "2026-12-31T21:00", ("0 19 * * *", "4h")));
+        var s = RealmSchedule.FromConfig(Config("2026-12-01", "2026-12-31T21:00", Schedules.Daily("19:00", "4h")));
         var last = s.Windows(Utc(12, 31, 0), Utc(1, 2, 0, year: 2027)).Last();
         Assert.Equal(new SessionWindow(Utc(1, 1, 1, year: 2027), Utc(1, 1, 3, year: 2027)), last);
     }
@@ -136,7 +161,7 @@ public class RealmScheduleTests
     [Fact]
     public void SessionsStartingBeforeTheStartAreCut()
     {
-        var s = RealmSchedule.FromConfig(Config("2026-12-01T20:00", "", ("0 19 * * *", "4h")));
+        var s = RealmSchedule.FromConfig(Config("2026-12-01T20:00", "", Schedules.Daily("19:00", "4h")));
         var first = s.Windows(Utc(11, 25, 0), Utc(12, 3, 0)).First();
         Assert.Equal(new SessionWindow(Utc(12, 2, 2), Utc(12, 2, 5)), first);
     }
@@ -144,7 +169,7 @@ public class RealmScheduleTests
     [Fact]
     public void OverlappingSessionsMerge()
     {
-        var s = RealmSchedule.FromConfig(Config("", "", ("0 19 * * MON", "4h"), ("0 21 * * MON", "4h"), ("0 1 * * TUE", "1h")));
+        var s = RealmSchedule.FromConfig(Config("", "", Schedules.Weekly("MON", "19:00", "4h"), Schedules.Weekly("MON", "21:00", "4h"), Schedules.Weekly("TUE", "1:00", "1h")));
         var windows = s.Windows(Utc(12, 7, 0), Utc(12, 9, 0));
         // 7 PM-11 PM, 9 PM-1 AM and 1 AM-2 AM: one session, the last joining where the second ends.
         Assert.Equal(new[] { new SessionWindow(Utc(12, 8, 1), Utc(12, 8, 8)) }, windows);
@@ -203,18 +228,10 @@ public class RealmScheduleTests
     }
 
     [Fact]
-    public void ScheduleThatNeverRunsAgainHasEnded()
-    {
-        // February 30th never comes.
-        var s = RealmSchedule.FromConfig(Config("", "", ("0 19 30 FEB *", "1h")));
-        Assert.Equal(RealmPhase.Ended, s.StateAt(Utc(12, 1, 0)).Phase);
-    }
-
-    [Fact]
     public void StartsInADaylightSavingGapAreSkipped()
     {
         // 2:30 AM doesn't exist in Chicago on March 8, 2026.
-        var s = RealmSchedule.FromConfig(Config("", "", ("30 2 * * *", "1h")));
+        var s = RealmSchedule.FromConfig(Config("", "", Schedules.Daily("2:30", "1h")));
         var windows = s.Windows(Utc(3, 7, 0), Utc(3, 9, 12));
         Assert.Equal(new[] { Utc(3, 7, 8, 30), Utc(3, 9, 7, 30) }, windows.Select(w => w.Start));
     }
@@ -231,23 +248,23 @@ public class RealmScheduleTests
     [InlineData("Start", "December 1st")]
     [InlineData("End", "2026-13-01")]
     [InlineData("TimeZone", "Middle/Earth")]
-    [InlineData("Cron", "0 19 * *")]
+    [InlineData("At", "19")]
     [InlineData("Duration", "4 hours")]
     [InlineData("Duration", "0h")]
     [InlineData("Duration", "")]
     public void InvalidConfigSaysWhere(string field, string value)
     {
-        var c = Config("2026-12-01", "2027-01-01", ("0 19 * * *", "4h"));
+        var c = Config("2026-12-01", "2027-01-01", Schedules.Daily("19:00", "4h"));
         switch (field)
         {
             case "Start": c.Start = value; break;
             case "End": c.End = value; break;
             case "TimeZone": c.TimeZone = value; break;
-            case "Cron": c.Schedules[0].Cron = value; break;
+            case "At": c.Schedules[0].At = value; break;
             case "Duration": c.Schedules[0].Duration = value; break;
         }
         var e = Assert.Throws<FormatException>(() => RealmSchedule.FromConfig(c));
-        Assert.Contains(field is "Cron" or "Duration" ? "Schedules[0]" : field, e.Message);
+        Assert.Contains(field is "At" or "Duration" ? "Schedules[0]" : field, e.Message);
     }
 
     [Fact]

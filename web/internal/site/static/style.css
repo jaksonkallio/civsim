@@ -634,4 +634,3 @@ a.accolade { cursor: pointer; }
 .sessions li.now .session-day { color: var(--online); }
 .schedules { margin: 0 0 0.75rem; padding-left: 1.1rem; }
 .schedules li { margin: 0.25rem 0; }
-.schedules code { margin-left: 0.35rem; white-space: nowrap; }

@@ -126,7 +126,9 @@ type RealmReport struct {
 }
 
 type RealmScheduleEntry struct {
-	Cron            string
+	DaysOfWeek      []string
+	DaysOfMonth     []int
+	At              string
 	DurationMinutes int
 	Description     string
 }
@@ -474,7 +476,7 @@ func (p *Plan) setRealm(at time.Time, d RealmScheduleData) {
 		Schedules: []RealmScheduleEntry{}, Sessions: []RealmSession{},
 	}
 	for _, s := range d.Schedules {
-		r.Schedules = append(r.Schedules, RealmScheduleEntry{Cron: s.Cron, DurationMinutes: s.DurationMinutes, Description: s.Description})
+		r.Schedules = append(r.Schedules, RealmScheduleEntry{DaysOfWeek: s.DaysOfWeek, DaysOfMonth: s.DaysOfMonth, At: s.At, DurationMinutes: s.DurationMinutes, Description: s.Description})
 	}
 	seen := map[time.Time]bool{}
 	for _, s := range d.Sessions {

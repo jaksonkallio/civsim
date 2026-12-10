@@ -14,9 +14,11 @@ import (
 
 // realmScheduleJSON is how a schedule is kept in realm_schedules.schedules.
 type realmScheduleJSON struct {
-	Cron            string `json:"cron"`
-	DurationMinutes int    `json:"duration_minutes"`
-	Description     string `json:"description"`
+	DaysOfWeek      []string `json:"days_of_week"` // "MON".."SUN"
+	DaysOfMonth     []int    `json:"days_of_month"`
+	At              string   `json:"at"` // 24-hour local time, "19:00"
+	DurationMinutes int      `json:"duration_minutes"`
+	Description     string   `json:"description"`
 }
 
 // queueRealm stores a realm_schedule report, unless a newer one is already stored. The sessions
@@ -78,7 +80,6 @@ type RealmSchedule struct {
 }
 
 type RealmScheduleEntry struct {
-	Cron        string
 	Duration    time.Duration
 	Description string
 }
@@ -110,7 +111,7 @@ func (s *Store) GetRealmSchedule(ctx context.Context, worldID string) (rs RealmS
 	}
 	for _, sc := range schedules {
 		rs.Schedules = append(rs.Schedules, RealmScheduleEntry{
-			Cron: sc.Cron, Duration: time.Duration(sc.DurationMinutes) * time.Minute, Description: sc.Description,
+			Duration: time.Duration(sc.DurationMinutes) * time.Minute, Description: sc.Description,
 		})
 	}
 

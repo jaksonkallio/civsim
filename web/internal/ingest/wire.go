@@ -184,9 +184,11 @@ type RealmScheduleData struct {
 }
 
 type ScheduleEntryData struct {
-	Cron            string `json:"cron"`
-	DurationMinutes int    `json:"duration_minutes"`
-	Description     string `json:"description"`
+	DaysOfWeek      []string `json:"days_of_week"` // "MON".."SUN"
+	DaysOfMonth     []int    `json:"days_of_month"`
+	At              string   `json:"at"` // 24-hour local time, "19:00"
+	DurationMinutes int      `json:"duration_minutes"`
+	Description     string   `json:"description"`
 }
 
 // SessionData is one coming (or running) session, merged and cut to the realm's bounds.

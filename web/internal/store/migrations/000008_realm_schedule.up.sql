@@ -12,7 +12,7 @@ CREATE TABLE realm_schedules (
     -- The realm's bounds: no session before starts_at or past ends_at. Null: unbounded.
     starts_at   timestamptz,
     ends_at     timestamptz,
-    -- [{"cron": "0 19 * * MON,TUE", "duration_minutes": 240, "description": "Mondays and Tuesdays at 7:00 PM"}]
+    -- [{"days_of_week": ["MON", "TUE"], "days_of_month": [], "at": "19:00", "duration_minutes": 240, "description": "Mondays and Tuesdays at 7:00 PM"}]
     schedules   jsonb NOT NULL DEFAULT '[]'
 );
 
