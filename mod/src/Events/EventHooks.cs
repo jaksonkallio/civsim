@@ -1,4 +1,3 @@
-using System.Text.Json;
 using CivSim.Factions;
 using CivSim.Sessions;
 using CivSim.Transport;
@@ -24,14 +23,6 @@ public sealed class EventHooks
     private readonly FactionStyleStore _styles;
     private readonly SessionGate _gate;
 
-    /// <summary>
-    /// Players created while the realm was closed, whose player_first_join waits for their first
-    /// admitted join: the game only creates a player once, and a player turned away at the door
-    /// hasn't arrived yet. Kept in the world save so it survives restarts.
-    /// </summary>
-    private HashSet<string> _pendingArrivals = new();
-    private const string PendingArrivalsKey = "civsim:pending-arrivals";
-
     /// <summary>Player UID -> when their current session started (real time).</summary>
     private readonly Dictionary<string, DateTime> _sessionStart = new();
 
@@ -52,7 +43,7 @@ public sealed class EventHooks
         ev.ServerRunPhase(EnumServerRunPhase.RunGame, () => Guard(EventTypes.ServerStart, OnServerStart));
         ev.ServerRunPhase(EnumServerRunPhase.Shutdown, () => Guard(EventTypes.ServerStop, OnServerStop));
 
-        ev.PlayerCreate += p => Guard(EventTypes.PlayerFirstJoin, () => OnPlayerCreate(p));
+        ev.PlayerCreate += p => Guard(EventTypes.PlayerFirstJoin, () => Emit(EventTypes.PlayerFirstJoin, p));
         ev.PlayerJoin += p => Guard(EventTypes.PlayerJoin, () => OnPlayerJoin(p));
         ev.PlayerDisconnect += p => Guard(EventTypes.PlayerLeave, () => OnPlayerLeave(p));
         ev.PlayerRespawn += p => Guard(EventTypes.PlayerRespawn, () => Emit(EventTypes.PlayerRespawn, p));
@@ -92,43 +83,11 @@ public sealed class EventHooks
         Emit(EventTypes.ServerStop);
     }
 
-    public void LoadSaveData()
-    {
-        var bytes = _api.WorldManager.SaveGame.GetData(PendingArrivalsKey);
-        if (bytes == null || bytes.Length == 0) return;
-        try
-        {
-            _pendingArrivals = JsonSerializer.Deserialize<HashSet<string>>(bytes) ?? new();
-        }
-        catch (JsonException e)
-        {
-            _api.Logger.Error("[civsim] Pending arrivals in the save are unreadable; starting fresh: {0}", e.Message);
-        }
-    }
-
-    private void SavePendingArrivals() =>
-        _api.WorldManager.SaveGame.StoreData(PendingArrivalsKey, JsonSerializer.SerializeToUtf8Bytes(_pendingArrivals));
-
-    private void OnPlayerCreate(IServerPlayer player)
-    {
-        if (_gate.Admits(player))
-        {
-            Emit(EventTypes.PlayerFirstJoin, player);
-            return;
-        }
-        if (_pendingArrivals.Add(player.PlayerUID)) SavePendingArrivals();
-    }
-
     private void OnPlayerJoin(IServerPlayer player)
     {
         // Turned away by the session gate: they were never really here.
         if (!_gate.Admits(player)) return;
 
-        if (_pendingArrivals.Remove(player.PlayerUID))
-        {
-            SavePendingArrivals();
-            Emit(EventTypes.PlayerFirstJoin, player);
-        }
         _sessionStart[player.PlayerUID] = DateTime.UtcNow;
         Emit(EventTypes.PlayerJoin, player, data: new()
         {

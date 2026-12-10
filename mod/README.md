@@ -67,7 +67,7 @@ The `Realm` section names the playthrough and sets when it's open. Players can o
 
 With no schedules the realm is open throughout its bounds, and with no bounds either (the default), it's always open and nothing is enforced. If the section is invalid (an unknown time zone, a day that doesn't exist), the server log says what's wrong and **the realm stays open**, so a typo can't lock everyone out.
 
-A player first created while the realm is closed is turned away like anyone else, and their `player_first_join` waits until their first join during a session. Anyone can type `/realm` in game to see whether the realm is open, its next sessions, and its schedule.
+Anyone can type `/realm` in game to see whether the realm is open, its next sessions, and its schedule.
 
 The mod enforces the schedule itself, so it holds whether or not the stats backend is reachable. It reports the schedule to the backend at startup and hourly (`realm_schedule`), and the site shows it on the realm's Sessions page.
 
@@ -135,7 +135,7 @@ Notes:
 |---|---|---|
 | `server_start` | none | `game_version`, `world_name`, `seed`, `map_size` `[x,y,z]`, `default_spawn` |
 | `server_stop` | none | none. A `player_leave` with reason `server_stop` is sent first for everyone online. |
-| `player_first_join` | ✓ | none. Sent the first time a player ever joins this world (during a session, if the realm keeps a schedule). |
+| `player_first_join` | ✓ | none. Sent the first time a player ever joins this world. |
 | `player_join` | ✓ | `role` |
 | `player_leave` | ✓ | `reason` (`disconnect`, `server_stop`, or `session_end` when a session ended), `session_seconds`. A player turned away at the door gets no `player_join` or `player_leave`. |
 | `player_respawn` | ✓ | none |

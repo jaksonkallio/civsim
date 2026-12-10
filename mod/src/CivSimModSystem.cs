@@ -28,7 +28,6 @@ public class CivSimModSystem : ModSystem
         {
             _sink.WorldId = api.WorldManager.SaveGame.SavegameIdentifier;
             styles.Load();
-            hooks.LoadSaveData();
         };
 
         gate.Register();
