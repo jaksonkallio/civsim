@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/factions"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/humanize"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/paths"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/accolades"
+	"github.com/jaksonkallio/civsim/web/internal/factions"
+	"github.com/jaksonkallio/civsim/web/internal/humanize"
+	"github.com/jaksonkallio/civsim/web/internal/paths"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 // OnlineWindow is how recently a player must have been seen (snapshot or join) to count as

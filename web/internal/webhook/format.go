@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/chronicle"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/factions"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/paths"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/chronicle"
+	"github.com/jaksonkallio/civsim/web/internal/factions"
+	"github.com/jaksonkallio/civsim/web/internal/paths"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 // told is an entry with its story, ready to format.

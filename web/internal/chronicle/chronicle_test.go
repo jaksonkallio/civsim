@@ -15,8 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 func TestDeathEntry(t *testing.T) {

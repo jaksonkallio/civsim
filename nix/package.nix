@@ -38,7 +38,7 @@ buildGoModule {
 
   meta = {
     description = "Stats backend and live site for the Civilization Simulator Vintage Story mod";
-    homepage = "https://github.com/jaksonkallio/civilization-simulator";
+    homepage = "https://github.com/jaksonkallio/civsim";
     mainProgram = "civsim-web";
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };

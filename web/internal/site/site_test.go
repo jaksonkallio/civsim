@@ -12,10 +12,10 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/accolades"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/live"
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/accolades"
+	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/civsim/web/internal/live"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 var now = time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
@@ -570,7 +570,7 @@ func TestFooterCredits(t *testing.T) {
 		for _, want := range []string{
 			"Civilization Simulator chronicles Vintage Story multiplayer worlds",
 			"Open source passion project maintained by Jakson Kallio",
-			`href="https://github.com/jaksonkallio/civilization-simulator"`,
+			`href="https://github.com/jaksonkallio/civsim"`,
 			"Icons by Delapouite and Lorc from",
 			`href="https://creativecommons.org/licenses/by/3.0/"`,
 		} {

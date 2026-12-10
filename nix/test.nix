@@ -75,26 +75,46 @@ in
   };
 
   testScript = ''
+    import time
+
+    base = "http://127.0.0.1:8080"
+
+    # Pages are fetched whole and matched here rather than piped into `grep -q`, which races: grep exits at its first match, curl is then writing into a closed pipe and fails with exit 23, and the driver's `pipefail` fails the step -- or not, depending on page size and timing.
+    def page(path):
+        return machine.succeed(f"curl -sf {base}{path}")
+
+    # For what appears asynchronously: Chronicle entries (the projector runs on its own goroutine) and anything after a restart.
+    def wait_for(path, text, timeout=60):
+        deadline = time.monotonic() + timeout
+        while True:
+            status, out = machine.execute(f"curl -sf {base}{path}")
+            if status == 0 and text in out:
+                return
+            assert time.monotonic() < deadline, f"{path} never showed {text!r}"
+            time.sleep(1)
+
     machine.wait_for_unit("civsim-web.service")
-    machine.wait_until_succeeds("curl -sf http://127.0.0.1:8080/healthz")
+    machine.wait_until_succeeds(f"curl -sf {base}/healthz")
 
     # The webhooks file loaded through the credential, though the service can't read /etc/civsim.
-    machine.succeed("journalctl -u civsim-web.service | grep -q 'mirroring the chronicle to webhooks'")
+    journal = machine.succeed("journalctl -u civsim-web.service")
+    assert "mirroring the chronicle to webhooks" in journal, journal
 
-    result = machine.succeed("""curl -sf http://127.0.0.1:8080/api/v1/events \
+    # Not an f-string: the batch is JSON, whose braces Python would take for expressions.
+    result = machine.succeed("curl -sf " + base + """/api/v1/events \
       -H 'Content-Type: application/json' --data-binary @- <<'EOF'
     ${batch}
     EOF""")
     assert '"stored":4' in result, result
 
-    machine.succeed("curl -sf http://127.0.0.1:8080/worlds/${world}/players | grep -q Alice")
-    machine.succeed("curl -sf http://127.0.0.1:8080/worlds/${world}/players | grep -q 'Nix Test World'")
-    # The projector writes Chronicle entries on its own goroutine, within a few seconds.
-    machine.wait_until_succeeds("curl -sf http://127.0.0.1:8080/worlds/${world}/chronicle | grep -q 'Here begins the Chronicle of Nix Test World'")
-    machine.wait_until_succeeds("curl -sf http://127.0.0.1:8080/worlds/${world}/chronicle | grep -q 'players/Alice'")
+    players = page("/worlds/${world}/players")
+    assert "Alice" in players and "Nix Test World" in players, players
+
+    wait_for("/worlds/${world}/chronicle", "Here begins the Chronicle of Nix Test World")
+    wait_for("/worlds/${world}/chronicle", "players/Alice")
 
     # Stats survive a restart: they're in Postgres, not memory.
     machine.systemctl("restart civsim-web.service")
-    machine.wait_until_succeeds("curl -sf http://127.0.0.1:8080/worlds/${world}/players | grep -q Alice")
+    wait_for("/worlds/${world}/players", "Alice")
   '';
 }

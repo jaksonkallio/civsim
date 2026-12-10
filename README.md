@@ -1,4 +1,4 @@
-# civilization-simulator
+# Civilization Simulator
 Server mod and web frontend to power "civilization simulation"-style multiplayer servers on Vintage Story.
 
 - `mod/`: the Vintage Story server mod (C#), which reports what players do. See `mod/README.md`.

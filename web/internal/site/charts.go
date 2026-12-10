@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/store"
+	"github.com/jaksonkallio/civsim/web/internal/store"
 )
 
 // Charts and the activity heatmap are computed here and drawn as inline SVG by the templates, so

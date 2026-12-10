@@ -25,7 +25,7 @@ in
     package = mkOption {
       type = types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "civilization-simulator.packages.\${system}.default";
+      defaultText = lib.literalExpression "civsim.packages.\${system}.default";
       description = "The civsim-web package to run.";
     };
 

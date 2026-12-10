@@ -1,4 +1,4 @@
-module github.com/jaksonkallio/civilization-simulator/web
+module github.com/jaksonkallio/civsim/web
 
 go 1.27.4
 

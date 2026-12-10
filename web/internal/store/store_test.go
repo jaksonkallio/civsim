@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civilization-simulator/web/internal/ingest"
+	"github.com/jaksonkallio/civsim/web/internal/ingest"
 )
 
 // Integration tests run against a real Postgres when CIVSIM_TEST_DATABASE_URL is set, e.g.
