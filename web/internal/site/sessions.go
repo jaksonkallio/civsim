@@ -168,19 +168,11 @@ type sessionsData struct {
 	layout
 	Reported  bool   // the mod has reported a schedule
 	Enforced  bool   // and it limits when the realm is open
-	Zone      string // "America/Chicago (CST)"
-	Bounds    string // "December 1, 2026 to January 1, 2027"; empty if unbounded
 	LastHeard string // set when the server hasn't reported in a while: "5 hours ago"
-	Schedules []scheduleView
 	Upcoming  []sessionView
 	MoreCount int // coming sessions beyond those listed
 	Past      []sessionView
 	PastCount int
-}
-
-type scheduleView struct {
-	Description string
-	Length      string
 }
 
 type sessionView struct {
@@ -218,33 +210,9 @@ func (s *Site) sessionsPage(c *echo.Context) error {
 }
 
 func (d *sessionsData) fill(rs store.RealmSchedule, now time.Time, loc *time.Location) {
-	d.Zone = loc.String() + " (" + now.In(loc).Format("MST") + ")"
 	if since := now.Sub(rs.ReportedAt); since > staleReport {
 		d.LastHeard = formatSpan(since) + " ago"
 	}
-	const day = "January 2, 2006"
-	// The end is exclusive: a realm ending at midnight on January 1 runs through December 31.
-	var until string
-	if rs.EndsAt != nil {
-		end := rs.EndsAt.In(loc)
-		if end.Hour() == 0 && end.Minute() == 0 {
-			until = "through " + end.AddDate(0, 0, -1).Format(day)
-		} else {
-			until = "until " + end.Format("January 2, 2006, 3:04 PM MST")
-		}
-	}
-	switch {
-	case rs.StartsAt != nil && until != "":
-		d.Bounds = "from " + rs.StartsAt.In(loc).Format(day) + " " + until
-	case rs.StartsAt != nil:
-		d.Bounds = "from " + rs.StartsAt.In(loc).Format(day)
-	default:
-		d.Bounds = until
-	}
-	for _, sc := range rs.Schedules {
-		d.Schedules = append(d.Schedules, scheduleView{Description: sc.Description, Length: formatLength(sc.Duration)})
-	}
-
 	var past []sessionView
 	for _, ses := range rs.Sessions {
 		v := sessionView{Day: ses.StartsAt.In(loc).Format("Mon, Jan 2"), Hours: ses.StartsAt.In(loc).Format("3:04 PM")}

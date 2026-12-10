@@ -632,5 +632,3 @@ a.accolade { cursor: pointer; }
 .sessions li:last-child { border-bottom: 0; }
 .sessions .session-day { font-weight: 600; min-width: 6.5rem; }
 .sessions li.now .session-day { color: var(--online); }
-.schedules { margin: 0 0 0.75rem; padding-left: 1.1rem; }
-.schedules li { margin: 0.25rem 0; }

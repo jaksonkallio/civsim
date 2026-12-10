@@ -74,7 +74,7 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 | Accolades, live: each title's current champion and runner-up | `/worlds/:worldID/accolades` |
 | Map, live: online overworld players as named dots in their faction's colour, on a view that fits them all at one scale (north up) and refits as they move | `/worlds/:worldID/map` |
 | Chronicle, live: the realm's history, newest first, a day at a time (60 entries a page, with older pages behind it) | `/worlds/:worldID/chronicle` |
-| Sessions: whether the realm is open now, its coming and past sessions, and its schedule, as the mod's `Realm` config sets it. The tab and a status pill ("Open · until 11:00 PM CST") appear on every page of a realm that keeps a schedule. Times are in the realm's own time zone. | `/worlds/:worldID/sessions` |
+| Sessions: whether the realm is open now, and its coming and past sessions, as the mod's `Realm` config schedules them. The tab and a status pill ("Open · until 11:00 PM CST") appear on every page of a realm that keeps a schedule. Times are in the realm's own time zone. | `/worlds/:worldID/sessions` |
 
 **Live updates.** Each page opens one stream (`/worlds/:worldID/live/players[/:username]`) with `data-init="@get(...)"`. When a batch is stored, the ingest handler tells an in-process hub (`internal/live`) which players changed. Each open stream then re-renders its live fragment from Postgres, and Datastar morphs it in by element id. A stream renders at most once a second, plus every 10s regardless, so a player who stops sending snapshots drops offline without any other activity.
 

@@ -129,12 +129,15 @@ func TestSessionsPage(t *testing.T) {
 	for _, want := range []string{
 		`aria-current="page">Sessions</a>`, `class="panel realm-now resting"`, "<h2>Resting</h2>",
 		"Sat, Dec 12", "3:00 PM – 11:00 PM CST", "8 hours", "Mon, Dec 14", "7:00 PM – 11:00 PM CST",
-		"from December 1, 2026 through December 31, 2026", "Mondays and Tuesdays at 7:00 PM, for 4 hours",
-		"America/Chicago (CST)", "Past sessions", "1 held", "Mon, Dec 7",
+		"Past sessions", "1 held", "Mon, Dec 7",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sessions page lacks %q", want)
 		}
+	}
+	// The schedule's definition isn't shown, only the sessions it makes.
+	if strings.Contains(body, "Mondays and Tuesdays") {
+		t.Error("sessions page shows the schedule definition")
 	}
 	if strings.Contains(body, "may be down") {
 		t.Error("fresh report called stale")

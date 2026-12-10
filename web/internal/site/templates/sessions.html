@@ -18,40 +18,23 @@
 {{end}}
 {{with .LastHeard}}<p class="muted small">The game server last reported {{.}}; it may be down.</p>{{end}}
 
-<div class="columns">
-  <section class="panel">
-    <div class="panel-head"><h2>Coming sessions</h2></div>
-    {{if .Upcoming}}
-    <ol class="sessions">
-      {{range .Upcoming}}
-      <li{{if .Now}} class="now"{{end}}>
-        <span class="session-day">{{.Day}}</span>
-        <span class="num">{{.Hours}}</span>
-        {{if .Now}}<span class="badge">Now</span>{{else}}<span class="muted small">{{.Length}}</span>{{end}}
-      </li>
-      {{end}}
-    </ol>
-    {{with .MoreCount}}<p class="muted small">…and {{.}} more.</p>{{end}}
-    {{else}}
-    <p class="muted">None in the coming weeks.</p>
+<section class="panel">
+  <div class="panel-head"><h2>Coming sessions</h2></div>
+  {{if .Upcoming}}
+  <ol class="sessions">
+    {{range .Upcoming}}
+    <li{{if .Now}} class="now"{{end}}>
+      <span class="session-day">{{.Day}}</span>
+      <span class="num">{{.Hours}}</span>
+      {{if .Now}}<span class="badge">Now</span>{{else}}<span class="muted small">{{.Length}}</span>{{end}}
+    </li>
     {{end}}
-  </section>
-
-  <section class="panel">
-    <div class="panel-head"><h2>The schedule</h2></div>
-    {{with .Bounds}}<p>The realm runs <strong>{{.}}</strong>.</p>{{end}}
-    {{if .Schedules}}
-    <ul class="schedules">
-      {{range .Schedules}}
-      <li>{{.Description}}, for {{.Length}}</li>
-      {{end}}
-    </ul>
-    {{else}}
-    <p>Open throughout, with no set sessions.</p>
-    {{end}}
-    <p class="muted small">Times are in {{.Zone}}.</p>
-  </section>
-</div>
+  </ol>
+  {{with .MoreCount}}<p class="muted small">…and {{.}} more.</p>{{end}}
+  {{else}}
+  <p class="muted">None in the coming weeks.</p>
+  {{end}}
+</section>
 
 {{if .Past}}
 <section class="panel">
