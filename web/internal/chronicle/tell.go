@@ -4,10 +4,10 @@ import (
 	"hash/fnv"
 	"strings"
 
-	"github.com/jaksonkallio/civsim/web/internal/accolades"
-	"github.com/jaksonkallio/civsim/web/internal/humanize"
-	"github.com/jaksonkallio/civsim/web/internal/paths"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/accolades"
+	"github.com/jaksonkallio/realmkeeper/web/internal/humanize"
+	"github.com/jaksonkallio/realmkeeper/web/internal/paths"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 // Story is a Chronicle entry told in words. It doesn't know where it will be shown: the site

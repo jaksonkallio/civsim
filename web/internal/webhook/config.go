@@ -16,7 +16,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jaksonkallio/civsim/web/internal/chronicle"
+	"github.com/jaksonkallio/realmkeeper/web/internal/chronicle"
 )
 
 // Formats a webhook can take.
@@ -25,12 +25,12 @@ const (
 	FormatJSON    = "json"
 )
 
-// Config is the webhooks file (CIVSIM_WEBHOOKS_FILE), e.g.
+// Config is the webhooks file (REALMKEEPER_WEBHOOKS_FILE), e.g.
 //
 //	{"webhooks": [
 //	  {"name": "discord", "format": "discord", "url": "https://discord.com/api/webhooks/…",
 //	   "kinds": ["slain", "accolade_claimed", "faction_founded"]},
-//	  {"name": "bot", "format": "json", "url": "https://example.com/civsim", "secret": "…"}
+//	  {"name": "bot", "format": "json", "url": "https://example.com/realmkeeper", "secret": "…"}
 //	]}
 type Config struct {
 	Webhooks []Hook `json:"webhooks"`
@@ -98,7 +98,7 @@ func (c *Config) validate() error {
 	return nil
 }
 
-// PublicURL checks the site's public base URL (CIVSIM_PUBLIC_URL), which webhook messages link
+// PublicURL checks the site's public base URL (REALMKEEPER_PUBLIC_URL), which webhook messages link
 // to, and returns it without a trailing slash. Empty is allowed: messages then carry no links.
 func PublicURL(raw string) (string, error) {
 	if raw == "" {
@@ -106,7 +106,7 @@ func PublicURL(raw string) (string, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return "", errors.New("CIVSIM_PUBLIC_URL must be an http(s) URL, e.g. https://civsim.example.com")
+		return "", errors.New("REALMKEEPER_PUBLIC_URL must be an http(s) URL, e.g. https://realmkeeper.example.com")
 	}
 	return strings.TrimRight(raw, "/"), nil
 }

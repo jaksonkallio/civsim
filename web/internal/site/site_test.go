@@ -12,10 +12,10 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civsim/web/internal/accolades"
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
-	"github.com/jaksonkallio/civsim/web/internal/live"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/accolades"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/live"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 var now = time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
@@ -582,9 +582,9 @@ func TestFooterCredits(t *testing.T) {
 	for _, path := range []string{"/", "/worlds/w-jan/players", "/worlds/w-jan/players/alice", "/worlds/w-jan/accolades", "/worlds/nope/players"} {
 		body := get(e, path).Body.String()
 		for _, want := range []string{
-			"Civilization Simulator adds a new interface for Vintage Story multiplayer worlds",
+			"Realmkeeper adds a new interface for Vintage Story multiplayer worlds",
 			"Open source passion project maintained by Jakson Kallio",
-			`href="https://github.com/jaksonkallio/civsim"`,
+			`href="https://github.com/jaksonkallio/realmkeeper"`,
 			"Icons by Delapouite and Lorc from",
 			`href="https://creativecommons.org/licenses/by/3.0/"`,
 		} {

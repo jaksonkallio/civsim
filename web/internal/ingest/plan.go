@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/factions"
+	"github.com/jaksonkallio/realmkeeper/web/internal/factions"
 )
 
 // Stats come in three shapes:

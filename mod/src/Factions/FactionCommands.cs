@@ -2,7 +2,7 @@ using System.Text;
 using Vintagestory.API.Common;
 using Vintagestory.API.Server;
 
-namespace CivSim.Factions;
+namespace Realmkeeper.Factions;
 
 /// <summary>
 /// /faction: lets a faction's leader choose how it appears on the stats site. The game server

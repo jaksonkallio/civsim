@@ -1,4 +1,4 @@
-# Boots a VM running services.civsim-web with a local Postgres, sends it a batch the way the mod
+# Boots a VM running services.realmkeeper-web with a local Postgres, sends it a batch the way the mod
 # would, and checks the site and the Chronicle show it.
 self:
 
@@ -50,17 +50,17 @@ let
   };
 in
 {
-  name = "civsim-web";
+  name = "realmkeeper-web";
 
   nodes.machine = {
     imports = [ self.nixosModules.default ];
-    services.civsim-web = {
+    services.realmkeeper-web = {
       enable = true;
       publicUrl = "http://localhost:8080";
       # Root-only, like a real secret: the service reads it as a systemd credential.
-      webhooksFile = "/etc/civsim/webhooks.json";
+      webhooksFile = "/etc/realmkeeper/webhooks.json";
     };
-    environment.etc."civsim/webhooks.json" = {
+    environment.etc."realmkeeper/webhooks.json" = {
       mode = "0400";
       text = builtins.toJSON {
         webhooks = [
@@ -93,11 +93,11 @@ in
             assert time.monotonic() < deadline, f"{path} never showed {text!r}"
             time.sleep(1)
 
-    machine.wait_for_unit("civsim-web.service")
+    machine.wait_for_unit("realmkeeper-web.service")
     machine.wait_until_succeeds(f"curl -sf {base}/healthz")
 
-    # The webhooks file loaded through the credential, though the service can't read /etc/civsim.
-    journal = machine.succeed("journalctl -u civsim-web.service")
+    # The webhooks file loaded through the credential, though the service can't read /etc/realmkeeper.
+    journal = machine.succeed("journalctl -u realmkeeper-web.service")
     assert "mirroring the chronicle to webhooks" in journal, journal
 
     # Not an f-string: the batch is JSON, whose braces Python would take for expressions.
@@ -114,7 +114,7 @@ in
     wait_for("/worlds/${world}/chronicle", "players/Alice")
 
     # Stats survive a restart: they're in Postgres, not memory.
-    machine.systemctl("restart civsim-web.service")
+    machine.systemctl("restart realmkeeper-web.service")
     wait_for("/worlds/${world}/players", "Alice")
   '';
 }

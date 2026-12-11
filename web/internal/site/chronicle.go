@@ -13,10 +13,10 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civsim/web/internal/chronicle"
-	"github.com/jaksonkallio/civsim/web/internal/live"
-	"github.com/jaksonkallio/civsim/web/internal/paths"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/chronicle"
+	"github.com/jaksonkallio/realmkeeper/web/internal/live"
+	"github.com/jaksonkallio/realmkeeper/web/internal/paths"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 // chroniclePageSize is how many entries one page of the Chronicle shows.

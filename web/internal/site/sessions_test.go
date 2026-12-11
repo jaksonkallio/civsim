@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 // The tests' now is Thursday, December 10, 2026, 9:30 AM in Chicago (15:30 UTC).

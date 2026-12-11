@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace CivSim.Sessions;
+namespace Realmkeeper.Sessions;
 
 /// <summary>
 /// One recurring session: the days it runs, the local time it starts, and how long it lasts. A

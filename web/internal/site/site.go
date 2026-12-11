@@ -22,11 +22,11 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/starfederation/datastar-go/datastar"
 
-	"github.com/jaksonkallio/civsim/web/internal/accolades"
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
-	"github.com/jaksonkallio/civsim/web/internal/live"
-	"github.com/jaksonkallio/civsim/web/internal/paths"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/accolades"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/live"
+	"github.com/jaksonkallio/realmkeeper/web/internal/paths"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 //go:embed templates/*.html

@@ -1,13 +1,13 @@
-using CivSim.Events;
-using CivSim.Factions;
-using CivSim.Sessions;
-using CivSim.Transport;
+using Realmkeeper.Events;
+using Realmkeeper.Factions;
+using Realmkeeper.Sessions;
+using Realmkeeper.Transport;
 using Vintagestory.API.Common;
 using Vintagestory.API.Server;
 
-namespace CivSim;
+namespace Realmkeeper;
 
-public class CivSimModSystem : ModSystem
+public class RealmkeeperModSystem : ModSystem
 {
     private ICoreServerAPI? _api;
     private EventSink? _sink;
@@ -38,32 +38,32 @@ public class CivSimModSystem : ModSystem
 
         _sink.Start();
         Mod.Logger.Notification("Event reporting started → {0}",
-            _sink.DryRun ? "dry-run (set Endpoint in ModConfig/" + CivSimConfig.FileName + " to send)" : config.Endpoint);
+            _sink.DryRun ? "dry-run (set Endpoint in ModConfig/" + RealmkeeperConfig.FileName + " to send)" : config.Endpoint);
     }
 
-    private CivSimConfig LoadConfig(ICoreServerAPI api)
+    private RealmkeeperConfig LoadConfig(ICoreServerAPI api)
     {
-        CivSimConfig? config = null;
+        RealmkeeperConfig? config = null;
         try
         {
-            config = api.LoadModConfig<CivSimConfig>(CivSimConfig.FileName);
+            config = api.LoadModConfig<RealmkeeperConfig>(RealmkeeperConfig.FileName);
         }
         catch (Exception e)
         {
-            Mod.Logger.Error("Could not read ModConfig/{0}, using defaults: {1}", CivSimConfig.FileName, e.Message);
+            Mod.Logger.Error("Could not read ModConfig/{0}, using defaults: {1}", RealmkeeperConfig.FileName, e.Message);
         }
 
-        config ??= new CivSimConfig();
+        config ??= new RealmkeeperConfig();
         config.Sanitize();
         // Write back so newly added options show up in the file with their defaults.
-        api.StoreModConfig(config, CivSimConfig.FileName);
+        api.StoreModConfig(config, RealmkeeperConfig.FileName);
         return config;
     }
 
     private void RegisterCommands(ICoreServerAPI api, SessionGate gate)
     {
-        api.ChatCommands.Create("civsim")
-            .WithDescription("Civilization Simulator event reporting")
+        api.ChatCommands.Create("realmkeeper")
+            .WithDescription("Realmkeeper event reporting")
             .RequiresPrivilege(Privilege.controlserver)
             .BeginSubCommand("status")
                 .WithDescription("Show event queue and delivery stats")

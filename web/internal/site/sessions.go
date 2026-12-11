@@ -8,8 +8,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civsim/web/internal/paths"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/paths"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 // The realm's sessions: when it's open, as the game server's mod config schedules it. The mod

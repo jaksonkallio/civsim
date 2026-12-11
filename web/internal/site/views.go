@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/accolades"
-	"github.com/jaksonkallio/civsim/web/internal/factions"
-	"github.com/jaksonkallio/civsim/web/internal/humanize"
-	"github.com/jaksonkallio/civsim/web/internal/paths"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/accolades"
+	"github.com/jaksonkallio/realmkeeper/web/internal/factions"
+	"github.com/jaksonkallio/realmkeeper/web/internal/humanize"
+	"github.com/jaksonkallio/realmkeeper/web/internal/paths"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 // OnlineWindow is how recently a player must have been seen (snapshot or join) to count as

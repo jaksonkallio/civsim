@@ -1,4 +1,4 @@
-// Command web is the Civilization Simulator backend. It ingests the event batches
+// Command web is the Realmkeeper backend. It ingests the event batches
 // POSTed by the Vintage Story mod, stores them as stats in Postgres, and serves the stats site.
 package main
 
@@ -17,12 +17,12 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
-	"github.com/jaksonkallio/civsim/web/internal/chronicle"
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
-	"github.com/jaksonkallio/civsim/web/internal/live"
-	"github.com/jaksonkallio/civsim/web/internal/site"
-	"github.com/jaksonkallio/civsim/web/internal/store"
-	"github.com/jaksonkallio/civsim/web/internal/webhook"
+	"github.com/jaksonkallio/realmkeeper/web/internal/chronicle"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/live"
+	"github.com/jaksonkallio/realmkeeper/web/internal/site"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/webhook"
 )
 
 // maxBatchBytes caps a request body. The mod's largest batch (10k events) is a few MB.
@@ -44,7 +44,7 @@ func loadConfig() (config, error) {
 	cfg := config{
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		ListenAddr:  os.Getenv("LISTEN_ADDR"),
-		APIKey:      os.Getenv("CIVSIM_API_KEY"),
+		APIKey:      os.Getenv("REALMKEEPER_API_KEY"),
 		Debug:       os.Getenv("DEBUG") != "",
 	}
 	if cfg.DatabaseURL == "" {
@@ -54,10 +54,10 @@ func loadConfig() (config, error) {
 		cfg.ListenAddr = ":8080"
 	}
 	var err error
-	if cfg.PublicURL, err = webhook.PublicURL(os.Getenv("CIVSIM_PUBLIC_URL")); err != nil {
+	if cfg.PublicURL, err = webhook.PublicURL(os.Getenv("REALMKEEPER_PUBLIC_URL")); err != nil {
 		return cfg, err
 	}
-	if path := os.Getenv("CIVSIM_WEBHOOKS_FILE"); path != "" {
+	if path := os.Getenv("REALMKEEPER_WEBHOOKS_FILE"); path != "" {
 		if cfg.Webhooks, err = webhook.LoadConfig(path); err != nil {
 			return cfg, err
 		}
@@ -118,7 +118,7 @@ func run() error {
 			return subtle.ConstantTimeCompare([]byte(key), []byte(cfg.APIKey)) == 1, nil
 		}))
 	} else {
-		log.Warn("CIVSIM_API_KEY is not set; the ingest endpoint accepts unauthenticated requests")
+		log.Warn("REALMKEEPER_API_KEY is not set; the ingest endpoint accepts unauthenticated requests")
 	}
 	hub := live.NewHub()
 	// Five minutes of positions per player, in memory, for the trails on the realm map.

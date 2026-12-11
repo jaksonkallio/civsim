@@ -2,7 +2,7 @@ using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.MathTools;
 
-namespace CivSim.Events;
+namespace Realmkeeper.Events;
 
 /// <summary>
 /// A single in-game occurrence. Serialized with snake_case property names; see mod/README.md

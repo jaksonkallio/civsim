@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace CivSim.Sessions;
+namespace Realmkeeper.Sessions;
 
 /// <summary>A span of time when the realm is open. Times are UTC; End is exclusive.</summary>
 public sealed record SessionWindow(DateTime Start, DateTime End);

@@ -8,9 +8,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civsim/web/internal/accolades"
-	"github.com/jaksonkallio/civsim/web/internal/live"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/accolades"
+	"github.com/jaksonkallio/realmkeeper/web/internal/live"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 // accoladeTTL bounds how stale standings can be. Every player list and the accolades page use

@@ -37,7 +37,7 @@ jobs:
           --health-retries 30
     env:
       # Each test makes and drops its own schema in this database.
-      CIVSIM_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      REALMKEEPER_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
 
@@ -110,7 +110,7 @@ jobs:
       # The release zip, ready to drop into a server's Mods/ folder.
       - uses: actions/upload-artifact@v7
         with:
-          name: civsim-mod
+          name: realmkeeper-mod
           path: mod/dist/*.zip
           if-no-files-found: error
           retention-days: 14
@@ -131,7 +131,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          changed=$(git diff --name-only "$BASE"...HEAD -- mod/src mod/modinfo.json mod/CivSim.csproj web/internal/factions/heraldry.json)
+          changed=$(git diff --name-only "$BASE"...HEAD -- mod/src mod/modinfo.json mod/Realmkeeper.csproj web/internal/factions/heraldry.json)
           if [ -z "$changed" ]; then
             echo "The mod is unchanged."
             exit 0
@@ -164,7 +164,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: civsim-mod
+          name: realmkeeper-mod
           path: dist
 
       - name: Release the version if it's new
@@ -177,11 +177,11 @@ jobs:
             echo "$tag is already released."
             exit 0
           fi
-          gh release create "$tag" "dist/civsim_$version.zip" --target "$GITHUB_SHA" --title "Mod $version" --generate-notes
+          gh release create "$tag" "dist/realmkeeper_$version.zip" --target "$GITHUB_SHA" --title "Mod $version" --generate-notes
 
   # The site's Docker image (web/Dockerfile), for running it with Docker Compose (compose.yaml).
   # Pull requests only build it, so a broken Dockerfile shows up before merging; pushes to main
-  # publish it as ghcr.io/jaksonkallio/civsim-web, tagged latest and with the commit.
+  # publish it as ghcr.io/jaksonkallio/realmkeeper-web, tagged latest and with the commit.
   image:
     name: Docker image
     runs-on: ubuntu-latest
@@ -203,7 +203,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/civsim-web
+          images: ghcr.io/${{ github.repository_owner }}/realmkeeper-web
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha

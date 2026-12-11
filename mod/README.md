@@ -1,4 +1,4 @@
-# civsim mod
+# Realmkeeper mod
 
 Notes for working on the mod. Installing it, its settings and its commands are in the [main README](../README.md#setting-up-the-mod).
 
@@ -8,8 +8,8 @@ A server-only Vintage Story mod: it hooks game events, queues them, and POSTs th
 
 | Path | What's there |
 |---|---|
-| `src/CivSimModSystem.cs` | Entry point: loads `ModConfig/civsim.json`, wires everything up, registers `/civsim` |
-| `src/CivSimConfig.cs`, `src/Sessions/RealmConfig.cs` | The settings file's shape and defaults. `Sanitize()` clamps bad values rather than failing. |
+| `src/RealmkeeperModSystem.cs` | Entry point: loads `ModConfig/realmkeeper.json`, wires everything up, registers `/realmkeeper` |
+| `src/RealmkeeperConfig.cs`, `src/Sessions/RealmConfig.cs` | The settings file's shape and defaults. `Sanitize()` clamps bad values rather than failing. |
 | `src/Events/` | `EventHooks` turns game events into `GameEvent`s for the sink |
 | `src/Transport/EventSink.cs` | The queue and the background sender. See [Delivery](#delivery). |
 | `src/Sessions/` | `RealmSchedule` and `SessionSchedule` work out session windows and exile return times with no game types, so they're unit tested. `SessionGate` applies them in game: refusing joins, warnings, closing-time kicks, exile, `/realm`. `ExileStore` keeps deaths in the world save. |
@@ -23,7 +23,7 @@ Requires the .NET 10 SDK and a Vintage Story 1.22.7+ install. The mod compiles a
 ```sh
 export VINTAGE_STORY=/path/to/vintagestory   # folder containing VintagestoryAPI.dll and VintagestoryLib.dll
 cd mod
-dotnet build -c Release                     # -> dist/civsim_<version>.zip
+dotnet build -c Release                     # -> dist/realmkeeper_<version>.zip
 dotnet test tests
 ```
 
@@ -33,14 +33,14 @@ dotnet test tests
 
 The mod's version lives in one place, `"version"` in `modinfo.json`. The game reads it from there, and the build takes it from there for the assembly and the zip's name. It's bumped by hand, since only a person can judge whether a change is a fix or a feature, but CI makes sure it isn't forgotten:
 
-- **On a pull request** that changes anything that goes into the zip (`src/`, `modinfo.json`, `CivSim.csproj`, or `web/internal/factions/heraldry.json`, which the mod embeds), the **Mod version** check fails unless the version has gone up. Changes to docs and tests don't count.
-- **On merge to `main`**, a new version is released automatically: the **Mod release** job publishes a GitHub release `mod-v<version>` with `civsim_<version>.zip` attached. Pushes that don't change the version leave the releases alone.
+- **On a pull request** that changes anything that goes into the zip (`src/`, `modinfo.json`, `Realmkeeper.csproj`, or `web/internal/factions/heraldry.json`, which the mod embeds), the **Mod version** check fails unless the version has gone up. Changes to docs and tests don't count.
+- **On merge to `main`**, a new version is released automatically: the **Mod release** job publishes a GitHub release `mod-v<version>` with `realmkeeper_<version>.zip` attached. Pushes that don't change the version leave the releases alone.
 
 ## Sessions and exile
 
 - **An invalid `Realm` leaves the realm open.** An unknown time zone or a day that doesn't exist is logged, and nothing is enforced, so a typo can't lock everyone out. With no schedules and no bounds (the default) nothing is enforced either.
 - **The mod enforces the schedule itself,** so it holds whether or not the site is reachable. It reports the schedule to the site at startup and hourly as `realm_schedule`.
-- **Exile keeps only when each player died,** in the world save (key `civsim:exiles`). When they may return is worked out from that and the schedule (`RealmSchedule.ExileEndsAt`), so a changed schedule or `ExileDuration` applies to exiles already running, and a new world starts with none.
+- **Exile keeps only when each player died,** in the world save (key `realmkeeper:exiles`). When they may return is worked out from that and the schedule (`RealmSchedule.ExileEndsAt`), so a changed schedule or `ExileDuration` applies to exiles already running, and a new world starts with none.
 - **The `joinanytime` privilege** bypasses both the schedule and exile. Admins have it automatically.
 - **Closing-time kicks only apply to players in the `Playing` state.** A player still joining when a session ends would otherwise be sent away with the session-end message, racing the join check.
 - **Disconnect messages go through `ServerMain.DisconnectPlayer`.** `IServerPlayer.Disconnect(message)` shows its message only to other players and the log, and the player being sent away sees "unknown". The internal method takes a message for each. If the game's internals change, `SessionGate` falls back to the API, so the player is still sent away.
@@ -48,7 +48,7 @@ The mod's version lives in one place, `"version"` in `modinfo.json`. The game re
 
 ## Faction heraldry
 
-Colours and crests come from a fixed set in `web/internal/factions/heraldry.json`, which the mod embeds at build time; the site embeds the same file, so the names always agree. Choices are stored by name in the world save (key `civsim:factions`), so they belong to that world, and are sent in each `player_snapshot`'s `groups`. Only a group's owner can change them, since the game server already knows who is speaking and who leads which group.
+Colours and crests come from a fixed set in `web/internal/factions/heraldry.json`, which the mod embeds at build time; the site embeds the same file, so the names always agree. Choices are stored by name in the world save (key `realmkeeper:factions`), so they belong to that world, and are sent in each `player_snapshot`'s `groups`. Only a group's owner can change them, since the game server already knows who is speaking and who leads which group.
 
 ## Delivery
 

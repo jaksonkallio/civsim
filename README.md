@@ -1,4 +1,4 @@
-# Civilization Simulator
+# Realmkeeper
 Adds a new interface for Vintage Story multiplayer worlds for better community building and roleplay. A server mod records what players do, and a site shows live stats, factions, accolades, and a chronicle of the realm. The server mod also adds configurable session schedules, player death exile durations, and other features.
 
 ## Screenshots
@@ -48,8 +48,8 @@ Adds a new interface for Vintage Story multiplayer worlds for better community b
 
 ```mermaid
 flowchart LR
-    players["players"] -->|join| server["Vintage Story server<br/>+ civsim mod"]
-    server -->|"writes stats"| site["civsim site"]
+    players["players"] -->|join| server["Vintage Story server<br/>+ Realmkeeper mod"]
+    server -->|"writes stats"| site["Realmkeeper site"]
     site <-->|stores stats in| db[("database")]
     viewers["web browser"] -->|"view"| site
     site -.->|"optional: posts Chronicle feed"| discord["Discord channel"]
@@ -72,12 +72,12 @@ You need [Docker](https://docs.docker.com/engine/install/) installed (Docker Des
 1. Make a folder for the site, and download [`compose.yaml`](compose.yaml) into it:
 
    ```sh
-   mkdir civsim && cd civsim
-   curl -O https://raw.githubusercontent.com/jaksonkallio/civsim/main/compose.yaml
+   mkdir realmkeeper && cd realmkeeper
+   curl -O https://raw.githubusercontent.com/jaksonkallio/realmkeeper/main/compose.yaml
    ```
 
 2. Open `compose.yaml` in a text editor and change two things:
-   - `CIVSIM_API_KEY`: generate a long random secret, like a password. The mod will send it with every report, so nobody else can send made-up stats to your site. You'll put the same value in the mod's config.
+   - `REALMKEEPER_API_KEY`: generate a long random secret, like a password. The mod will send it with every report, so nobody else can send made-up stats to your site. You'll put the same value in the mod's config.
    - `TZ`: the time zone to show times in, e.g. `America/New_York` or `Europe/London`.
 
 3. Start it:
@@ -96,8 +96,8 @@ The repository is a Nix flake with a NixOS module. Add it to your system flake's
 
 ```nix
 # flake.nix
-inputs.civsim = {
-  url = "github:jaksonkallio/civsim";
+inputs.realmkeeper = {
+  url = "github:jaksonkallio/realmkeeper";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 ```
@@ -105,12 +105,12 @@ inputs.civsim = {
 ```nix
 # configuration.nix (with `inputs` passed in as a module argument)
 {
-  imports = [ inputs.civsim.nixosModules.default ];
+  imports = [ inputs.realmkeeper.nixosModules.default ];
 
-  services.civsim-web = {
+  services.realmkeeper-web = {
     enable = true;
-    # A file containing CIVSIM_API_KEY=<a long random secret>. Keep it out of the Nix store.
-    environmentFile = "/run/secrets/civsim.env";
+    # A file containing REALMKEEPER_API_KEY=<a long random secret>. Keep it out of the Nix store.
+    environmentFile = "/run/secrets/realmkeeper.env";
     timeZone = "America/Chicago";
     # To reach it from other machines without a reverse proxy in front:
     # address = "0.0.0.0";
@@ -124,16 +124,16 @@ It sets up its own PostgreSQL database on the same machine, with no password to 
 | Option | What it does |
 |---|---|
 | `enable` | Run the site. |
-| `environmentFile` | A file of secret settings, such as `CIVSIM_API_KEY=…` or `DATABASE_URL=…`. Give it as a string, not a Nix path, which would be copied into the world-readable Nix store. It can stay readable by root alone. |
+| `environmentFile` | A file of secret settings, such as `REALMKEEPER_API_KEY=…` or `DATABASE_URL=…`. Give it as a string, not a Nix path, which would be copied into the world-readable Nix store. It can stay readable by root alone. |
 | `timeZone` | The time zone the site shows times in. Default: the system's `time.timeZone`. |
 | `address`, `port` | Where to listen. Default: `127.0.0.1` and `8080`. |
 | `openFirewall` | Open the port in the firewall. Default: `false`. |
-| `publicUrl` | The address people use to reach the site (`CIVSIM_PUBLIC_URL`). |
+| `publicUrl` | The address people use to reach the site (`REALMKEEPER_PUBLIC_URL`). |
 | `webhooksFile` | The [Chronicle webhooks](#chronicle-webhooks) file, as a string like `environmentFile`. |
 | `database.createLocally` | Run PostgreSQL on this machine for the site. Default: `true`. Turn it off to use a database elsewhere, and set `DATABASE_URL` in `environmentFile`. |
 | `database.url` | The database's address, when it isn't created locally and the address holds no password. |
 | `debug` | Log a line for every batch of reports. |
-| `package` | The civsim-web package to run. |
+| `package` | The realmkeeper-web package to run. |
 
 ### Site settings
 
@@ -141,10 +141,10 @@ Both ways take the same settings, as environment variables. In `compose.yaml` th
 
 | Setting | What it does |
 |---|---|
-| `CIVSIM_API_KEY` | The secret the mod must send. Strongly recommended. Without it, anyone who can reach the site can send it stats. |
+| `REALMKEEPER_API_KEY` | The secret the mod must send. Strongly recommended. Without it, anyone who can reach the site can send it stats. |
 | `TZ` | The time zone the site shows times in (`timeZone` on NixOS). |
-| `CIVSIM_PUBLIC_URL` | The address people use to reach the site, e.g. `https://civsim.example.com`. Only needed for links in Discord messages. |
-| `CIVSIM_WEBHOOKS_FILE` | A file listing Discord channels (or other webhooks) to post Chronicle news to. See [Chronicle webhooks](#chronicle-webhooks). |
+| `REALMKEEPER_PUBLIC_URL` | The address people use to reach the site, e.g. `https://realmkeeper.example.com`. Only needed for links in Discord messages. |
+| `REALMKEEPER_WEBHOOKS_FILE` | A file listing Discord channels (or other webhooks) to post Chronicle news to. See [Chronicle webhooks](#chronicle-webhooks). |
 | `DATABASE_URL` | Where the database is. Already set up for you by both. |
 | `LISTEN_ADDR` | The address and port to listen on. Default: `:8080`, every address on port 8080. |
 | `DEBUG` | Any value logs a line for every batch of reports. |
@@ -159,12 +159,12 @@ The site can post new Chronicle entries to a Discord channel, or to anything els
 {"webhooks": [
   {"name": "discord", "format": "discord", "url": "https://discord.com/api/webhooks/<id>/<token>",
    "servers": ["my-server"], "kinds": ["slain", "accolade_claimed", "faction_founded"]},
-  {"name": "bot", "format": "json", "url": "https://example.com/civsim", "secret": "<random string>"}
+  {"name": "bot", "format": "json", "url": "https://example.com/realmkeeper", "secret": "<random string>"}
 ]}
 ```
 
 Then point the site at it:
-- **Docker Compose:** save it as `webhooks.json` beside `compose.yaml`. Under the `civsim` service, add `volumes: ["./webhooks.json:/etc/civsim/webhooks.json:ro"]`, and add `CIVSIM_WEBHOOKS_FILE: /etc/civsim/webhooks.json` under its `environment:`. The site runs as an unprivileged user inside the container, so the file must be readable by everyone on the machine (`chmod 644 webhooks.json`).
+- **Docker Compose:** save it as `webhooks.json` beside `compose.yaml`. Under the `realmkeeper` service, add `volumes: ["./webhooks.json:/etc/realmkeeper/webhooks.json:ro"]`, and add `REALMKEEPER_WEBHOOKS_FILE: /etc/realmkeeper/webhooks.json` under its `environment:`. The site runs as an unprivileged user inside the container, so the file must be readable by everyone on the machine (`chmod 644 webhooks.json`).
 - **NixOS:** set `webhooksFile` to the file's path, as a string. The site reads it as root, so it can stay readable by root alone.
 
 A webhook URL lets anyone who has it post to your channel, so don't share the file or commit it anywhere.
@@ -194,28 +194,28 @@ A webhook URL lets anyone who has it post to your channel, so don't share the fi
 - `key` is unique within the world and never changes, so a receiver can use it to drop duplicates.
 - `player` is who the entry is about. `other_player` is a killer or a title's previous holder.
 - These fields appear only when they have a value: `note` (e.g. the value a title was won with), `faction` (`{"uid", "name", "url"}`, on faction entries), `subject`, `detail` and `value`.
-- Links are only included when `CIVSIM_PUBLIC_URL` is set.
-- With a `secret`, requests carry `X-Civsim-Timestamp` (Unix seconds) and `X-Civsim-Signature: sha256=<hex>`. The signature is the HMAC-SHA256, keyed by the secret, of the timestamp, a `.`, and the raw body. Check it with a constant-time comparison, and reject old timestamps to stop replays.
+- Links are only included when `REALMKEEPER_PUBLIC_URL` is set.
+- With a `secret`, requests carry `X-Realmkeeper-Timestamp` (Unix seconds) and `X-Realmkeeper-Signature: sha256=<hex>`. The signature is the HMAC-SHA256, keyed by the secret, of the timestamp, a `.`, and the raw body. Check it with a constant-time comparison, and reject old timestamps to stop replays.
 
 ## Setting up the mod
 
 You need a Vintage Story **1.22.7 or newer** dedicated server.
 
-1. Download the newest `civsim_<version>.zip` from this repository's [Releases](https://github.com/jaksonkallio/civsim/releases), under the latest `mod-v…` release.
+1. Download the newest `realmkeeper_<version>.zip` from this repository's [Releases](https://github.com/jaksonkallio/realmkeeper/releases), under the latest `mod-v…` release.
 2. Put the zip, as it is, in your server's `Mods` folder.
-3. Start the server once. The mod creates its settings file, `ModConfig/civsim.json`, in the server's data folder, and runs in "dry-run" mode: it only writes to the server log until you tell it where the site is.
-4. Stop the server, edit `ModConfig/civsim.json` (see [Mod settings](#mod-settings) below), and start it again.
+3. Start the server once. The mod creates its settings file, `ModConfig/realmkeeper.json`, in the server's data folder, and runs in "dry-run" mode: it only writes to the server log until you tell it where the site is.
+4. Stop the server, edit `ModConfig/realmkeeper.json` (see [Mod settings](#mod-settings) below), and start it again.
 
-To check it's working, type `/civsim status` in the server console: it shows how many reports have been sent. The site's front page should then show your world.
+To check it's working, type `/realmkeeper status` in the server console: it shows how many reports have been sent. The site's front page should then show your world.
 
 ### Mod settings
 
-All of the mod's settings live in `ModConfig/civsim.json`. Here's a full example: a server for the month of December, open on Monday and Tuesday evenings and Saturday afternoons, where dying costs an hour of play. Only `Endpoint`, `ApiKey` and `ServerId` are needed to get started; everything else can stay at its default.
+All of the mod's settings live in `ModConfig/realmkeeper.json`. Here's a full example: a server for the month of December, open on Monday and Tuesday evenings and Saturday afternoons, where dying costs an hour of play. Only `Endpoint`, `ApiKey` and `ServerId` are needed to get started; everything else can stay at its default.
 
 ```json
 {
   "Endpoint": "http://localhost:8080/api/v1/events",
-  "ApiKey": "the same secret as CIVSIM_API_KEY on the site",
+  "ApiKey": "the same secret as REALMKEEPER_API_KEY on the site",
   "ServerId": "my-server",
   "FlushIntervalSeconds": 5,
   "MaxBatchSize": 500,
@@ -243,7 +243,7 @@ All of the mod's settings live in `ModConfig/civsim.json`. Here's a full example
 | Setting | What it does |
 |---|---|
 | `Endpoint` | The site's address with `/api/v1/events` on the end. Use `localhost` if the site runs on the same machine as the game server, or the site machine's IP address if not, e.g. `http://192.168.1.20:8080/api/v1/events`. Empty means dry-run: nothing is sent. |
-| `ApiKey` | Must match the site's `CIVSIM_API_KEY` exactly. |
+| `ApiKey` | Must match the site's `REALMKEEPER_API_KEY` exactly. |
 | `ServerId` | Any name for your server. It ties your worlds together, so the stats of a world you reset stay listed as an older realm of the same server. |
 | `FlushIntervalSeconds` | How often, in seconds, the mod sends what it has recorded. Default: 5. |
 | `MaxBatchSize` | The most reports sent at once. Default: 500. |
@@ -273,10 +273,10 @@ Outside a session, players who try to join are told when the next one starts, an
 | `/faction crest <name>` | faction leader | Set the crest (`/faction crest none` clears it) |
 | `/faction motto <text>` | faction leader | Set a motto of up to 80 characters (`/faction motto` alone clears it) |
 | `/faction choose <faction name>` | leader of several | Choose which faction the commands above change |
-| `/civsim status` | admin | Where reports go, how many have been sent or are waiting, and the last error |
-| `/civsim flush` | admin | Send waiting reports now |
-| `/civsim exiles` | admin | Who's in exile, and until when |
-| `/civsim pardon <player>` | admin | End a player's exile early, e.g. after a death to a glitch. Works while they're offline. |
+| `/realmkeeper status` | admin | Where reports go, how many have been sent or are waiting, and the last error |
+| `/realmkeeper flush` | admin | Send waiting reports now |
+| `/realmkeeper exiles` | admin | Who's in exile, and until when |
+| `/realmkeeper pardon <player>` | admin | End a player's exile early, e.g. after a death to a glitch. Works while they're offline. |
 
 A faction is a Vintage Story player group, and its leader is the group's owner.
 
@@ -284,7 +284,7 @@ A faction is a Vintage Story player group, and its leader is the group's owner.
 
 - `mod/`: the Vintage Story server mod (C#), which reports what players do. See `mod/README.md` for working on it.
 - `web/`: the Go backend that stores those stats and serves the live site. See `web/README.md` for working on it.
-- `compose.yaml`: runs the site and its database with Docker Compose, from the image CI builds from `web/Dockerfile` and publishes to `ghcr.io/jaksonkallio/civsim-web`.
+- `compose.yaml`: runs the site and its database with Docker Compose, from the image CI builds from `web/Dockerfile` and publishes to `ghcr.io/jaksonkallio/realmkeeper-web`.
 
 ## Use of AI Statement
 I'm an experienced backend engineer that uses Go every day for work, and have been for several years. I have kids and a full-time job so I find AI valuable to iterate on passion projects such as this one in the little free time I have. I do not "vibe code": all AI output is checked thoroughly, unit tested, and I'm very critical/opinionated about code style, cleanliness, and technical correctness.

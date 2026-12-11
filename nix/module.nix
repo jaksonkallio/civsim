@@ -1,4 +1,4 @@
-# services.civsim-web: the Civilization Simulator backend as a systemd service.
+# services.realmkeeper-web: the Realmkeeper backend as a systemd service.
 self:
 {
   config,
@@ -8,7 +8,7 @@ self:
 }:
 
 let
-  cfg = config.services.civsim-web;
+  cfg = config.services.realmkeeper-web;
   inherit (lib)
     mkEnableOption
     mkIf
@@ -19,14 +19,14 @@ let
     ;
 in
 {
-  options.services.civsim-web = {
-    enable = mkEnableOption "the Civilization Simulator stats backend and site";
+  options.services.realmkeeper-web = {
+    enable = mkEnableOption "the Realmkeeper stats backend and site";
 
     package = mkOption {
       type = types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "civsim.packages.\${system}.default";
-      description = "The civsim-web package to run.";
+      defaultText = lib.literalExpression "realmkeeper.packages.\${system}.default";
+      description = "The realmkeeper-web package to run.";
     };
 
     address = mkOption {
@@ -55,7 +55,7 @@ in
         type = types.bool;
         default = true;
         description = ''
-          Run PostgreSQL on this host with a "civsim" database and role, reached over the Unix
+          Run PostgreSQL on this host with a "realmkeeper" database and role, reached over the Unix
           socket with peer authentication (so no password). Turn off to use another database:
           set DATABASE_URL in environmentFile, or database.url if it holds no password.
         '';
@@ -64,7 +64,7 @@ in
       url = mkOption {
         type = types.nullOr types.str;
         default = null;
-        example = "postgres://civsim@db.internal/civsim?sslmode=require";
+        example = "postgres://realmkeeper@db.internal/realmkeeper?sslmode=require";
         description = ''
           Postgres URL, when the database isn't created locally. It ends up in the world-readable
           Nix store, so don't put a password in it: set DATABASE_URL in environmentFile instead.
@@ -75,16 +75,16 @@ in
     publicUrl = mkOption {
       type = types.nullOr types.str;
       default = null;
-      example = "https://civsim.example.com";
-      description = "Where the site is reachable (CIVSIM_PUBLIC_URL). Webhook messages link to it.";
+      example = "https://realmkeeper.example.com";
+      description = "Where the site is reachable (REALMKEEPER_PUBLIC_URL). Webhook messages link to it.";
     };
 
     webhooksFile = mkOption {
       type = types.nullOr types.str;
       default = null;
-      example = "/run/secrets/civsim-webhooks.json";
+      example = "/run/secrets/realmkeeper-webhooks.json";
       description = ''
-        The webhooks file (CIVSIM_WEBHOOKS_FILE) that new Chronicle entries are mirrored to; see
+        The webhooks file (REALMKEEPER_WEBHOOKS_FILE) that new Chronicle entries are mirrored to; see
         the README. It holds webhook URLs, which are secrets, so give its path as a string
         (a Nix path would be copied into the store). The service reads it as a systemd
         credential, so it can stay readable by root alone.
@@ -94,9 +94,9 @@ in
     environmentFile = mkOption {
       type = types.nullOr types.str;
       default = null;
-      example = "/run/secrets/civsim.env";
+      example = "/run/secrets/realmkeeper.env";
       description = ''
-        A file of extra environment variables for secrets, e.g. CIVSIM_API_KEY=… (which the mod
+        A file of extra environment variables for secrets, e.g. REALMKEEPER_API_KEY=… (which the mod
         must then send as its ApiKey) or DATABASE_URL. Read by systemd, so it can stay readable
         by root alone.
       '';
@@ -116,35 +116,35 @@ in
     assertions = [
       {
         assertion = cfg.database.createLocally || cfg.database.url != null || cfg.environmentFile != null;
-        message = "services.civsim-web needs a database: database.createLocally, database.url, or DATABASE_URL in environmentFile.";
+        message = "services.realmkeeper-web needs a database: database.createLocally, database.url, or DATABASE_URL in environmentFile.";
       }
       {
         assertion = !(cfg.database.createLocally && cfg.database.url != null);
-        message = "services.civsim-web: database.url is for an external database; turn off database.createLocally to use it.";
+        message = "services.realmkeeper-web: database.url is for an external database; turn off database.createLocally to use it.";
       }
     ];
 
     services.postgresql = mkIf cfg.database.createLocally {
       enable = true;
-      ensureDatabases = [ "civsim" ];
+      ensureDatabases = [ "realmkeeper" ];
       ensureUsers = [
         {
-          name = "civsim";
+          name = "realmkeeper";
           ensureDBOwnership = true;
         }
       ];
     };
 
-    users.users.civsim = {
+    users.users.realmkeeper = {
       isSystemUser = true;
-      group = "civsim";
+      group = "realmkeeper";
     };
-    users.groups.civsim = { };
+    users.groups.realmkeeper = { };
 
     networking.firewall.allowedTCPPorts = mkIf cfg.openFirewall [ cfg.port ];
 
-    systemd.services.civsim-web = {
-      description = "Civilization Simulator stats backend and site";
+    systemd.services.realmkeeper-web = {
+      description = "Realmkeeper stats backend and site";
       wantedBy = [ "multi-user.target" ];
       after = [
         "network.target"
@@ -160,22 +160,22 @@ in
         LISTEN_ADDR = "${cfg.address}:${toString cfg.port}";
       }
       // optionalAttrs cfg.database.createLocally {
-        # Peer authentication over the socket: the service runs as the civsim user.
-        DATABASE_URL = "postgres:///civsim?host=/run/postgresql&user=civsim";
+        # Peer authentication over the socket: the service runs as the realmkeeper user.
+        DATABASE_URL = "postgres:///realmkeeper?host=/run/postgresql&user=realmkeeper";
       }
       // optionalAttrs (cfg.database.url != null) { DATABASE_URL = cfg.database.url; }
-      // optionalAttrs (cfg.publicUrl != null) { CIVSIM_PUBLIC_URL = cfg.publicUrl; }
+      // optionalAttrs (cfg.publicUrl != null) { REALMKEEPER_PUBLIC_URL = cfg.publicUrl; }
       // optionalAttrs (cfg.webhooksFile != null) {
         # %d is the service's credentials directory, where LoadCredential puts the file.
-        CIVSIM_WEBHOOKS_FILE = "%d/webhooks";
+        REALMKEEPER_WEBHOOKS_FILE = "%d/webhooks";
       }
       // optionalAttrs (cfg.timeZone != null) { TZ = cfg.timeZone; }
       // optionalAttrs cfg.debug { DEBUG = "1"; };
 
       serviceConfig = {
         ExecStart = lib.getExe cfg.package;
-        User = "civsim";
-        Group = "civsim";
+        User = "realmkeeper";
+        Group = "realmkeeper";
         EnvironmentFile = optionals (cfg.environmentFile != null) [ cfg.environmentFile ];
         LoadCredential = optionals (cfg.webhooksFile != null) [ "webhooks:${cfg.webhooksFile}" ];
         Restart = "on-failure";

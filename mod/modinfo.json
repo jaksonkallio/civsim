@@ -1,10 +1,10 @@
 {
   "type": "code",
-  "modid": "civsim",
-  "name": "Civilization Simulator",
+  "modid": "realmkeeper",
+  "name": "Realmkeeper",
   "authors": ["Jakson Kallio"],
-  "description": "Reports in-game events (blocks, deaths, kills, sessions, chat) to an external Civilization Simulator stats service.",
-  "version": "0.3.1",
+  "description": "Run your Vintage Story server as a realm: a live website of adventurers, factions, titles and the realm's Chronicle, with scheduled play sessions and exile for those who die.",
+  "version": "0.4.0",
   "side": "Server",
   "requiredOnClient": false,
   "dependencies": {

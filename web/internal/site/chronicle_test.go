@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/chronicle"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/chronicle"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 // text strips tags and decodes entities, leaving what a reader sees.
