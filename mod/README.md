@@ -6,10 +6,10 @@ Civilization Simulator backend (`../web`). Clients don't need to install it.
 ## Building
 
 Requires the .NET 10 SDK and a Vintage Story 1.22.7+ install (the mod compiles against
-`VintagestoryAPI.dll`).
+`VintagestoryAPI.dll` and `VintagestoryLib.dll`).
 
 ```sh
-export VINTAGE_STORY=/path/to/vintagestory   # folder containing VintagestoryAPI.dll
+export VINTAGE_STORY=/path/to/vintagestory   # folder containing VintagestoryAPI.dll and VintagestoryLib.dll
 cd mod
 dotnet build -c Release                     # -> dist/civsim_<version>.zip
 ```

@@ -81,22 +81,22 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # The mod compiles against VintagestoryAPI.dll, which only comes inside a game download
-      # (it's never shipped in the mod's zip). Cache that one file per game version rather than
-      # fetching the 54 MB server archive on every run.
+      # The mod compiles against VintagestoryAPI.dll and VintagestoryLib.dll, which only come inside a
+      # game download (they're never shipped in the mod's zip). Cache those two files per game version
+      # rather than fetching the 54 MB server archive on every run.
       - name: Cache the Vintage Story API
         id: vs-api
         uses: actions/cache@v6
         with:
           path: .vintagestory
-          key: vintagestory-api-${{ env.VS_VERSION }}
+          key: vintagestory-api-lib-${{ env.VS_VERSION }}
 
       - name: Download the Vintage Story API
         if: steps.vs-api.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$VINTAGE_STORY"
           curl -fsSL "https://cdn.vintagestory.at/gamefiles/stable/vs_server_linux-x64_${VS_VERSION}.tar.gz" \
-            | tar -xz -C "$VINTAGE_STORY" VintagestoryAPI.dll
+            | tar -xz -C "$VINTAGE_STORY" VintagestoryAPI.dll VintagestoryLib.dll
 
       # The schedule logic is game-free and tested on its own, without the API.
       - name: Test

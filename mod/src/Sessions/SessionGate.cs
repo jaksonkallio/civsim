@@ -216,11 +216,45 @@ public sealed class SessionGate
         }
     }
 
+    /// <summary>
+    /// Disconnects a player, telling them why. Other players see a short reason in chat, e.g.
+    /// "Player Alice got removed. Reason: exiled", not the message meant for the player.
+    /// </summary>
     private void SendAway(IServerPlayer player, string reason, string message)
     {
         _sentAway[player.PlayerUID] = reason;
         _log.Notification("Sending {0} away ({1})", player.PlayerName, reason);
-        player.Disconnect(message);
+        var forOthers = reason switch
+        {
+            "exiled" => "exiled",
+            "session_end" => "the session ended",
+            _ => "the realm is closed",
+        };
+        try
+        {
+            Disconnect(player, message, forOthers);
+        }
+        catch (Exception e) when (e is MissingMemberException or TypeLoadException or InvalidCastException)
+        {
+            // The game's internals moved (see Disconnect). The player sees "unknown", but is still sent away.
+            _log.Warning("Couldn't tell {0} why they were sent away: {1}", player.PlayerName, e.Message);
+            player.Disconnect(forOthers);
+        }
+    }
+
+    /// <summary>
+    /// IServerPlayer.Disconnect(message) doesn't do what its docs say: the message goes only to the
+    /// other players and the server log, and the player sent away sees "unknown" (as of 1.22.7).
+    /// The server's own DisconnectPlayer takes a message for each, so it's called directly. It's
+    /// the game's internals rather than its API, so it's kept apart: if a game update moves them,
+    /// calling this throws, and SendAway falls back to the API.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void Disconnect(IServerPlayer player, string forPlayer, string forOthers)
+    {
+        var server = (Vintagestory.Server.ServerMain)_api.World;
+        if (!server.Clients.TryGetValue(player.ClientId, out var client) || client == null) return; // already gone
+        server.DisconnectPlayer(client, forOthers, forPlayer);
     }
 
     /// <summary>What a player is told when the realm is closed.</summary>
@@ -237,9 +271,16 @@ public sealed class SessionGate
         };
     }
 
-    /// <summary>"on Tuesday, December 8 at 7:00 PM (America/Chicago), in 2 days 4 hours".</summary>
-    private string When(DateTime utc) =>
-        $"on {_schedule!.FormatLocal(utc)} ({_schedule.Zone.Id}), in {RealmSchedule.FormatDuration(RoundUpToMinute(utc - DateTime.UtcNow))}";
+    /// <summary>
+    /// "on Tuesday, December 8 at 7:00 PM (America/Chicago), in 2 days 4 hours". Rounded up to the
+    /// minute (an exile can end mid-minute), so someone who comes back at the time given is let in.
+    /// </summary>
+    private string When(DateTime utc)
+    {
+        const long minute = TimeSpan.TicksPerMinute;
+        var at = new DateTime((utc.Ticks + minute - 1) / minute * minute, DateTimeKind.Utc);
+        return $"on {_schedule!.FormatLocal(at)} ({_schedule.Zone.Id}), in {RealmSchedule.FormatDuration(RoundUpToMinute(at - DateTime.UtcNow))}";
+    }
 
     private static TimeSpan RoundUpToMinute(TimeSpan t) => TimeSpan.FromMinutes(Math.Ceiling(Math.Max(0, t.TotalMinutes)));
 
