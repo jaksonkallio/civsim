@@ -4,8 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>CivSim</AssemblyName>
     <RootNamespace>CivSim</RootNamespace>
-    <!-- Keep in sync with modinfo.json -->
-    <Version>0.1.0</Version>
+    <!-- The version lives only in modinfo.json, which the game reads; the assembly and the zip's name take it from there. -->
+    <ModVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/modinfo.json')), '"version"\s*:\s*"([^"]+)"').Groups[1].Value)</ModVersion>
+    <Version>$(ModVersion)</Version>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -35,6 +36,11 @@
     <!-- Shared with the stats site, which renders the same names: the single source of truth for faction heraldry. -->
     <EmbeddedResource Include="../web/internal/factions/heraldry.json" LogicalName="CivSim.heraldry.json" />
   </ItemGroup>
+
+  <!-- Without this, an unreadable modinfo.json would leave Version empty and the SDK would quietly call it 1.0.0. -->
+  <Target Name="CheckModVersion" BeforeTargets="Build">
+    <Error Condition="'$(ModVersion)' == ''" Text="No &quot;version&quot; found in modinfo.json." />
+  </Target>
 
   <Target Name="CheckVintageStoryPath" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(VintageStoryPath)/VintagestoryAPI.dll')"
