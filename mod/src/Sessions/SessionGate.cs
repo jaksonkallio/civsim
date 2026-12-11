@@ -207,9 +207,12 @@ public sealed class SessionGate
             return;
         }
 
+        // Only players fully in the game. One still joining is in the world a moment before PlayerJoin
+        // fires, and OnPlayerJoin turns them away as arriving at a closed realm, not as one whose
+        // session ended. One let in just before the end is caught here once they're playing.
         foreach (var p in _api.World.AllOnlinePlayers)
         {
-            if (p is IServerPlayer sp && !sp.HasPrivilege(AnytimePrivilege))
+            if (p is IServerPlayer { ConnectionState: EnumClientState.Playing } sp && !sp.HasPrivilege(AnytimePrivilege))
             {
                 SendAway(sp, "session_end", "The session has ended. " + ClosedMessage(state));
             }
