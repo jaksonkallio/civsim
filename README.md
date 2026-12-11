@@ -1,5 +1,7 @@
 # Civilization Simulator
-Server mod and web frontend to power "civilization simulation"-style multiplayer servers on Vintage Story.
+Adds a new interface for Vintage Story multiplayer worlds for better community building and roleplay. A server mod records what players do, and a site shows live stats, factions, accolades, and a chronicle of the realm. The server mod also adds configurable session schedules, player death exile durations, and other features.
+
+## Manifest
 
 - `mod/`: the Vintage Story server mod (C#), which reports what players do. See `mod/README.md`.
 - `web/`: the Go backend that stores those stats and serves the live site. See `web/README.md`, which also covers building and deploying it with Nix (`flake.nix`).
