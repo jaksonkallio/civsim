@@ -3,6 +3,34 @@ Adds a new interface for Vintage Story multiplayer worlds for better community b
 
 ## Screenshots
 
+**Adventurers:** everyone in the realm by faction, who's online, and their titles.
+
+![The Adventurers page: four factions with their heraldry, nine adventurers online with their health and hunger, and titles such as Builder and Hunter](screenshots/adventurers.png)
+
+**An adventurer's page:** their stats, titles and vitals over the last hour.
+
+![Aldric_Stone's page: leader of the Iron Pact and the realm's Builder, with time played, blocks broken and placed, creatures and players slain, and charts of health and satiety](screenshots/player.png)
+
+**The map:** where everyone is right now, in their faction's colours, with trails of where they've been.
+
+![The live map: adventurers in four faction colours around their territories, with dotted trails, the spawn point, a compass and a scale bar](screenshots/map.png)
+
+**Accolades:** titles held by whoever leads, with the runner-up close behind.
+
+![The Accolades page: Wayfarer, Builder, Ruthless, Hunter, Paladin, Farmer, Miner, Delver, Mountaineer and more, each with its holder and runner-up](screenshots/accolades.png)
+
+**The Chronicle:** the realm's history, told as it happened.
+
+![The Chronicle on the realm's first day: arrivals, factions founded and joined under their banners, titles changing hands, and deaths](screenshots/chronicle.png)
+
+**Sessions:** when the realm is open, and how long the current session has left.
+
+![The Sessions page: open until 10 PM, with the coming sessions on weekday evenings and all day on Fridays and Saturdays](screenshots/sessions.png)
+
+**Realms:** the current realm, and the ones before it.
+
+![The home page: The Long Winter as the current realm, and Kivenranta as a realm of old](screenshots/realms.png)
+
 ## Features
 
 - **Adventurers, live:** everyone who has played the realm, grouped by faction, with who's online right now, their health and hunger, play time, and when they were last seen.

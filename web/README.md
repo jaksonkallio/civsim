@@ -158,6 +158,21 @@ go run ./cmd/devseed -world <world_id> -server <server_id>              # histor
 go run ./cmd/devseed -world <world_id> -server <server_id> -live -days 0  # keep 6 players online; ctrl-c to log them off
 ```
 
+Each fake player has a knack (building, mining, hunting, travelling, fighting...), so titles spread across the realm as they would on a real server, and each faction has a home region, so the live map shows territories. More options:
+
+- `-world-name <name>` sends a `server_start` naming the world, with its spawn, so the Chronicle opens with "Here begins..." and every player's arrival.
+- `-realm <name> -tz <zone>` reports a session schedule (weekday evenings, and all day on Fridays and Saturdays) and keeps history to those sessions, for the Sessions tab.
+- `-players A,B,C` keeps exactly those players online in `-live` mode, rather than a changing few.
+- `-ago <days>` ends the history that many days ago, for a past realm.
+
+The screenshots in the root README come from two realms seeded into their own schema (`search_path=showcase` on `DATABASE_URL`), with a session open and nine players online. The whole procedure, capture included, is the `screenshots` skill in `.claude/skills/screenshots/`:
+
+```sh
+go run ./cmd/devseed -world <old world> -server <id> -world-name Kivenranta -days 21 -ago 30 -seed 7
+go run ./cmd/devseed -world <world> -server <id> -world-name Lumivaara -realm "The Long Winter" -tz America/Chicago -days 21 -seed 3 \
+  -live -players Aldric_Stone,Brynja,Gwendolyn,Rowena,Maelis,Perrin_Wade,Isolde_Ash,Kestrel,Nyx_Thorn
+```
+
 Pass the world's real `server_id`, because every batch updates `worlds.server_id`. Re-running on the same day is a no-op, because history event ids come from the seed and the date. Fake players' uids start with `devseed-`; to remove them:
 
 ```sql

@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,10 +40,9 @@ var (
 	// Full heraldry: colours, crest and motto.
 	ironPact = faction{1001, "The Iron Pact", ingest.GroupStyle{PrimaryColor: "gules", SecondaryColor: "or", Crest: "swords", Motto: "Steel before silver"}}
 	// Colours and motto, no crest: the shield is parted.
-	gildedOak = faction{1002, "Order of the Gilded Oak", ingest.GroupStyle{PrimaryColor: "vert", SecondaryColor: "or", Motto: "Rooted, we endure"}}
-	saltmarsh = faction{1003, "Saltmarsh Traders", ingest.GroupStyle{PrimaryColor: "azure", SecondaryColor: "argent", Crest: "anchor", Motto: "Every tide, a trade"}}
-	// A crest but no colours: shown in the theme's tones.
-	ashenWards = faction{1004, "Ashen Vale Wardens", ingest.GroupStyle{Crest: "snowflake"}}
+	gildedOak  = faction{1002, "Order of the Gilded Oak", ingest.GroupStyle{PrimaryColor: "vert", SecondaryColor: "or", Motto: "Rooted, we endure"}}
+	saltmarsh  = faction{1003, "Saltmarsh Traders", ingest.GroupStyle{PrimaryColor: "azure", SecondaryColor: "argent", Crest: "anchor", Motto: "Every tide, a trade"}}
+	ashenWards = faction{1004, "Ashen Vale Wardens", ingest.GroupStyle{PrimaryColor: "slate", SecondaryColor: "argent", Crest: "snowflake", Motto: "We hold the cold"}}
 )
 
 type membership struct {
@@ -54,6 +54,10 @@ type fakePlayer struct {
 	name     string
 	activity float64 // chance of playing on a given day
 	groups   []membership
+	// knack is what they spend their time on, so titles spread across the realm as on a real server:
+	// "build", "mine", "farm", "hunt", "slay" (monsters), "fight" (other players), "travel", "climb",
+	// "delve" or "chat". Empty: a bit of everything.
+	knack string
 }
 
 func (p fakePlayer) uid() string { return "devseed-" + p.name }
@@ -65,60 +69,137 @@ var formerGroups = map[string][]membership{
 }
 
 var roster = []fakePlayer{
-	{"Aldric_Stone", 0.85, []membership{{ironPact, "owner"}}},
-	{"Brynja", 0.7, []membership{{ironPact, "op"}}},
-	{"Halvard", 0.5, []membership{{ironPact, "member"}}},
-	{"Jorund", 0.6, []membership{{ironPact, "member"}, {saltmarsh, "member"}}}, // in two factions
-	{"Osric", 0.3, []membership{{ironPact, "member"}}},
-	{"Gwendolyn", 0.8, []membership{{gildedOak, "owner"}}},
-	{"Leofric", 0.55, []membership{{gildedOak, "op"}}},
-	{"Rowena", 0.45, []membership{{gildedOak, "member"}}},
-	{"Cedric_of_Vale", 0.35, []membership{{gildedOak, "member"}}},
-	{"Maelis", 0.75, []membership{{saltmarsh, "owner"}}},
-	{"Perrin_Wade", 0.5, []membership{{saltmarsh, "member"}}},
-	{"Fennick", 0.4, []membership{{saltmarsh, "member"}}},
-	{"Isolde_Ash", 0.65, []membership{{ashenWards, "owner"}}},
-	{"Kestrel", 0.5, []membership{{ashenWards, "member"}}},
-	{"Nyx_Thorn", 0.4, nil},
-	{"Dagny", 0.25, nil},
-	{"Eldra", 0.15, nil},
+	{"Aldric_Stone", 0.85, []membership{{ironPact, "owner"}}, "build"},
+	{"Brynja", 0.7, []membership{{ironPact, "op"}}, "climb"},
+	{"Halvard", 0.5, []membership{{ironPact, "member"}}, "mine"},
+	{"Jorund", 0.6, []membership{{ironPact, "member"}, {saltmarsh, "member"}}, "chat"}, // in two factions
+	{"Osric", 0.3, []membership{{ironPact, "member"}}, ""},
+	{"Gwendolyn", 0.8, []membership{{gildedOak, "owner"}}, ""},
+	{"Leofric", 0.55, []membership{{gildedOak, "op"}}, "slay"},
+	{"Rowena", 0.45, []membership{{gildedOak, "member"}}, "farm"},
+	{"Cedric_of_Vale", 0.35, []membership{{gildedOak, "member"}}, "delve"},
+	{"Maelis", 0.75, []membership{{saltmarsh, "owner"}}, "hunt"},
+	{"Perrin_Wade", 0.5, []membership{{saltmarsh, "member"}}, ""},
+	{"Fennick", 0.4, []membership{{saltmarsh, "member"}}, "fight"},
+	{"Isolde_Ash", 0.65, []membership{{ashenWards, "owner"}}, ""},
+	{"Kestrel", 0.5, []membership{{ashenWards, "member"}}, "travel"},
+	{"Nyx_Thorn", 0.4, nil, "fight"},
+	{"Dagny", 0.25, nil, ""},
+	{"Eldra", 0.15, nil, ""},
 }
 
 var (
 	minedBlocks  = []string{"game:crop-carrot-7", "game:crop-flax-9", "game:crop-turnip-5", "game:rock-granite", "game:rock-andesite", "game:soil-medium-normal", "game:log-grown-oak-ud", "game:gravel-granite", "game:ore-poor-nativecopper-granite", "game:tallgrass-tall-free", "game:clay-blue-none"}
 	placedBlocks = []string{"game:planks-oak-ud", "game:cobblestone-granite", "game:soil-medium-none", "game:torch-basic-lit-up", "game:claybricks-fire", "game:chest-east"}
 	creatures    = []string{"game:chicken-rooster", "game:hare-male-ashgrey", "game:wolf-male", "game:drifter-normal", "game:fox-red-adult-female", "game:pig-wild-male", "game:bear-brown-male"}
+	// For players with a knack for them.
+	crops    = []string{"game:crop-carrot-7", "game:crop-flax-9", "game:crop-turnip-5", "game:crop-spelt-9", "game:crop-cabbage-7"}
+	ores     = []string{"game:ore-poor-nativecopper-granite", "game:ore-medium-cassiterite-andesite", "game:ore-rich-nativecopper-granite", "game:ore-poor-limonite-granite", "game:rock-granite"}
+	animals  = []string{"game:hare-male-ashgrey", "game:fox-red-adult-female", "game:pig-wild-male", "game:deer-male-adult", "game:chicken-rooster"}
+	monsters = []string{"game:drifter-normal", "game:drifter-deep", "game:locust-bronze"}
 )
+
+// spawn is the world's default spawn, which the in-game HUD (and the site) measures from.
+var spawn = ingest.Position{X: 512000, Y: 110, Z: 512000}
+
+// homes are where each faction has settled, relative to spawn: players spend their time near their
+// faction's, so the map shows territories rather than a scatter.
+var homes = map[int][2]float64{
+	ironPact.uid:   {-900, -600},
+	gildedOak.uid:  {750, -800},
+	saltmarsh.uid:  {-350, 950},
+	ashenWards.uid: {1200, 450},
+}
+
+// home is where a player tends to be: their first faction's home, or somewhere of their own for a
+// wanderer.
+func home(rng *rand.Rand, p *fakePlayer) ingest.Position {
+	h := [2]float64{float64(rng.IntN(2400) - 1200), float64(rng.IntN(2400) - 1200)}
+	if len(p.groups) > 0 {
+		h = homes[p.groups[0].f.uid]
+	}
+	return ingest.Position{X: spawn.X + h[0] + float64(rng.IntN(700)-350), Y: spawn.Y, Z: spawn.Z + h[1] + float64(rng.IntN(700)-350)}
+}
+
+// schedule is the sessions the realm keeps (with -realm): weekday evenings, and all day on Fridays
+// and Saturdays, in the realm's time zone.
+var schedule = []struct {
+	days     []time.Weekday
+	hour     int
+	duration time.Duration
+}{
+	{[]time.Weekday{time.Monday, time.Wednesday}, 19, 4 * time.Hour},
+	{[]time.Weekday{time.Friday, time.Saturday}, 8, 14 * time.Hour},
+}
+
+type window struct{ start, end time.Time }
+
+// windows lists the sessions overlapping [from, to), earliest first.
+func windows(loc *time.Location, from, to time.Time) []window {
+	var out []window
+	for d := from.In(loc).AddDate(0, 0, -1); d.Before(to); d = d.AddDate(0, 0, 1) {
+		for _, s := range schedule {
+			for _, wd := range s.days {
+				if d.Weekday() != wd {
+					continue
+				}
+				start := time.Date(d.Year(), d.Month(), d.Day(), s.hour, 0, 0, 0, loc)
+				if end := start.Add(s.duration); end.After(from) && start.Before(to) {
+					out = append(out, window{start.UTC(), end.UTC()})
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].start.Before(out[j].start) })
+	return out
+}
 
 type config struct {
 	url, world, server, apiKey string
-	days                       int
+	days, ago                  int
 	seed                       uint64
 	live                       bool
 	online                     int
+	players                    []string // in -live mode, exactly these stay online
+	worldName, realm           string
+	loc                        *time.Location
 }
 
 func main() {
 	var cfg config
+	var tz string
 	flag.StringVar(&cfg.url, "url", "http://127.0.0.1:8080/api/v1/events", "ingest endpoint")
 	flag.StringVar(&cfg.world, "world", "", "world_id to seed into (required)")
 	flag.StringVar(&cfg.server, "server", "", "that world's server_id (required; batches update it)")
 	flag.StringVar(&cfg.apiKey, "api-key", os.Getenv("CIVSIM_API_KEY"), "bearer token, if the backend requires one")
 	flag.IntVar(&cfg.days, "days", 21, "days of history to generate")
+	flag.IntVar(&cfg.ago, "ago", 0, "end the history this many days ago, for a realm that's over")
 	flag.Uint64Var(&cfg.seed, "seed", 1, "random seed")
 	flag.BoolVar(&cfg.live, "live", false, "after the history, keep some players online until interrupted")
 	flag.IntVar(&cfg.online, "online", 6, "players online at a time in -live mode")
+	var players string
+	flag.StringVar(&players, "players", "", "in -live mode, keep exactly these players online (comma-separated), instead of a changing few")
+	flag.StringVar(&cfg.worldName, "world-name", "", "send a server_start naming the world, with its spawn")
+	flag.StringVar(&cfg.realm, "realm", "", "report a schedule for a realm of this name, and play only during its sessions")
+	flag.StringVar(&tz, "tz", "UTC", "the realm's time zone, for its schedule")
 	flag.Parse()
 	if cfg.world == "" || cfg.server == "" {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if players != "" {
+		cfg.players = strings.Split(players, ",")
+	}
+	var err error
+	if cfg.loc, err = time.LoadLocation(tz); err != nil {
+		log.Fatal(err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	c := &client{cfg: cfg, http: &http.Client{Timeout: 30 * time.Second}}
 
-	events := history(cfg, time.Now().UTC())
+	events := history(cfg, time.Now().UTC().AddDate(0, 0, -cfg.ago))
 	log.Printf("posting %d history events for %d players", len(events), len(roster))
 	if err := c.postAll(ctx, events); err != nil {
 		log.Fatal(err)
@@ -161,28 +242,58 @@ func history(cfg config, now time.Time) []ingest.Event {
 		prefix: fmt.Sprintf("devseed-%d-%s", cfg.seed, today.Format("20060102")),
 	}
 	cutoff := now.Add(-2 * time.Minute) // leave "now" to live mode
-	for day := cfg.days; day >= 0; day-- {
-		start := today.AddDate(0, 0, -day)
-		for i := range roster {
-			p := &roster[i]
-			if g.rng.Float64() > p.activity {
-				continue
-			}
-			sessions := 1
-			if g.rng.Float64() < 0.3 {
-				sessions = 2
-			}
-			for s := 0; s < sessions; s++ {
-				from := start.Add(time.Duration(g.rng.IntN(24*60)) * time.Minute)
-				length := time.Duration(20+g.rng.IntN(160)) * time.Minute
-				if from.Add(length).After(cutoff) {
+	begin := today.AddDate(0, 0, -cfg.days)
+	if cfg.worldName != "" {
+		g.emit(ingest.TypeServerStart, begin, nil, nil, ingest.ServerStartData{
+			GameVersion: "1.22.7", WorldName: cfg.worldName, DefaultSpawn: &spawn,
+		})
+	}
+	arrived := map[string]bool{}
+	play := func(p *fakePlayer, from time.Time, length time.Duration) {
+		if from.Add(length).After(cutoff) {
+			return
+		}
+		groups := p.groups
+		if former, ok := formerGroups[p.name]; ok && from.Before(begin.Add(now.Sub(begin)/2)) {
+			groups = former
+		}
+		if !arrived[p.name] {
+			arrived[p.name] = true
+			g.emit(ingest.TypePlayerFirstJoin, from.Add(-time.Second), p, nil, nil)
+		}
+		g.session(p, groups, from, length)
+	}
+
+	if cfg.realm != "" {
+		// Everyone plays during sessions: some for most of one, some for a stretch of it.
+		for _, w := range windows(cfg.loc, begin, now) {
+			span := w.end.Sub(w.start)
+			for i := range roster {
+				p := &roster[i]
+				if g.rng.Float64() > p.activity {
 					continue
 				}
-				groups := p.groups
-				if former, ok := formerGroups[p.name]; ok && day > cfg.days/2 {
-					groups = former
+				from := w.start.Add(time.Duration(g.rng.Int64N(int64(span / 2))))
+				length := time.Duration(40+g.rng.IntN(int(w.end.Sub(from).Minutes())-30)) * time.Minute
+				play(p, from, length)
+			}
+		}
+		g.realmSchedule(cfg, begin, now)
+	} else {
+		for day := cfg.days; day >= 0; day-- {
+			start := today.AddDate(0, 0, -day)
+			for i := range roster {
+				p := &roster[i]
+				if g.rng.Float64() > p.activity {
+					continue
 				}
-				g.session(p, groups, from, length)
+				sessions := 1
+				if g.rng.Float64() < 0.3 {
+					sessions = 2
+				}
+				for s := 0; s < sessions; s++ {
+					play(p, start.Add(time.Duration(g.rng.IntN(24*60))*time.Minute), time.Duration(20+g.rng.IntN(160))*time.Minute)
+				}
 			}
 		}
 	}
@@ -190,24 +301,53 @@ func history(cfg config, now time.Time) []ingest.Event {
 	return g.out
 }
 
+// realmSchedule reports the schedule as the mod would: the realm's name, its time zone and bounds,
+// and its sessions, here the past ones too, so the Sessions page has a history.
+func (g *gen) realmSchedule(cfg config, begin, now time.Time) {
+	d := ingest.RealmScheduleData{
+		Realm: cfg.realm, Enforced: true, TimeZone: cfg.loc.String(), StartsAt: &begin,
+		Schedules: []ingest.ScheduleEntryData{
+			{DaysOfWeek: []string{"MON", "WED"}, DaysOfMonth: []int{}, At: "19:00", DurationMinutes: 240, Description: "Mondays and Wednesdays at 7:00 PM"},
+			{DaysOfWeek: []string{"FRI", "SAT"}, DaysOfMonth: []int{}, At: "08:00", DurationMinutes: 840, Description: "Fridays and Saturdays at 8:00 AM"},
+		},
+	}
+	for _, w := range windows(cfg.loc, begin, now.AddDate(0, 0, 42)) {
+		d.Sessions = append(d.Sessions, ingest.SessionData{StartsAt: &w.start, EndsAt: &w.end})
+	}
+	g.emit(ingest.TypeRealmSchedule, now.Add(-time.Minute), nil, nil, d)
+}
+
 // session plays one sitting: a join, a snapshot per minute, activity, maybe a death, a leave.
 func (g *gen) session(p *fakePlayer, groups []membership, from time.Time, length time.Duration) {
-	pos := &ingest.Position{X: 512000 + float64(g.rng.IntN(4000)-2000), Y: 110, Z: 512000 + float64(g.rng.IntN(4000)-2000)}
+	h := home(g.rng, p)
+	pos := &h
 	g.emit(ingest.TypePlayerJoin, from, p, pos, ingest.PlayerJoinData{Role: "suplayer"})
 	v := vitals{health: 15, saturation: 1200 + float64(g.rng.IntN(300))}
 	// Some sittings are spent underground or up in the mountains, heading towards a target height
 	// (for Delver and Mountaineer).
 	targetY := 110.0
-	if g.rng.Float64() < 0.3 {
+	switch {
+	case p.knack == "delve" && g.rng.Float64() < 0.7:
+		targetY = float64(4 + g.rng.IntN(20))
+	case p.knack == "climb" && g.rng.Float64() < 0.7:
+		targetY = float64(200 + g.rng.IntN(60))
+	case p.knack == "mine" && g.rng.Float64() < 0.6:
+		targetY = float64(25 + g.rng.IntN(50))
+	case g.rng.Float64() < 0.3:
 		targetY = float64(8 + g.rng.IntN(90))
-	} else if g.rng.Float64() < 0.2 {
+	case g.rng.Float64() < 0.2:
 		targetY = float64(140 + g.rng.IntN(100))
+	}
+	// Travellers range far; everyone else keeps nearer home.
+	stride := 10
+	if p.knack == "travel" {
+		stride = 45
 	}
 	for m := time.Duration(0); m < length; m += time.Minute {
 		at := from.Add(m + time.Duration(g.rng.IntN(50))*time.Second)
 		v.step(g.rng)
-		pos.X += float64(g.rng.IntN(21) - 10)
-		pos.Z += float64(g.rng.IntN(21) - 10)
+		pos.X += float64(g.rng.IntN(2*stride+1) - stride)
+		pos.Z += float64(g.rng.IntN(2*stride+1) - stride)
 		switch {
 		case pos.Y > targetY:
 			pos.Y = math.Max(targetY, pos.Y-float64(1+g.rng.IntN(6)))
@@ -216,15 +356,39 @@ func (g *gen) session(p *fakePlayer, groups []membership, from time.Time, length
 		}
 		g.emit(ingest.TypePlayerSnapshot, at, p, pos, snapshotData(groups, v))
 		for k := g.rng.IntN(6); k > 0; k-- {
-			g.emit(ingest.TypeBlockBroken, at.Add(time.Duration(k)*time.Second), p, pos, ingest.BlockBrokenData{BlockCode: pick(g.rng, minedBlocks)})
+			block := pick(g.rng, minedBlocks)
+			switch {
+			case p.knack == "mine" && g.rng.Float64() < 0.6:
+				block = pick(g.rng, ores)
+			case p.knack == "farm" && g.rng.Float64() < 0.7:
+				block = pick(g.rng, crops)
+			}
+			g.emit(ingest.TypeBlockBroken, at.Add(time.Duration(k)*time.Second), p, pos, ingest.BlockBrokenData{BlockCode: block})
 		}
-		for k := g.rng.IntN(4); k > 0; k-- {
+		placed := g.rng.IntN(4)
+		if p.knack == "build" {
+			placed = 3 + g.rng.IntN(8)
+		}
+		for k := placed; k > 0; k-- {
 			g.emit(ingest.TypeBlockPlaced, at.Add(time.Duration(10+k)*time.Second), p, pos, ingest.BlockPlacedData{BlockCode: pick(g.rng, placedBlocks)})
 		}
-		if g.rng.Float64() < 0.04 {
-			g.emit(ingest.TypeCreatureKilled, at.Add(20*time.Second), p, pos, ingest.CreatureKilledData{EntityCode: pick(g.rng, creatures), DamageSource: "Player", DamageType: "SlashingAttack"})
+		var prey string
+		switch {
+		case p.knack == "hunt" && g.rng.Float64() < 0.15:
+			prey = pick(g.rng, animals)
+		case p.knack == "slay" && g.rng.Float64() < 0.12:
+			prey = pick(g.rng, monsters)
+		case g.rng.Float64() < 0.04:
+			prey = pick(g.rng, creatures)
 		}
-		if g.rng.Float64() < 0.03 {
+		if prey != "" {
+			g.emit(ingest.TypeCreatureKilled, at.Add(20*time.Second), p, pos, ingest.CreatureKilledData{EntityCode: prey, DamageSource: "Player", DamageType: "SlashingAttack"})
+		}
+		chat := 0.03
+		if p.knack == "chat" {
+			chat = 0.15
+		}
+		if g.rng.Float64() < chat {
 			g.emit(ingest.TypeChatMessage, at.Add(25*time.Second), p, pos, ingest.ChatMessageData{Length: 5 + g.rng.IntN(60)})
 		}
 		if g.rng.Float64() < 0.004 {
@@ -243,6 +407,10 @@ func (g *gen) death(p *fakePlayer) ingest.PlayerDeathData {
 		// PvP: slain by someone from another faction (or anyone, for wanderers).
 		for range 10 {
 			k := &roster[g.rng.IntN(len(roster))]
+			// Fighters do most of the killing.
+			if k.knack != "fight" && g.rng.Float64() < 0.6 {
+				continue
+			}
 			if k.name != p.name && !sharesFaction(*k, *p) {
 				return ingest.PlayerDeathData{DamageSource: "Player", DamageType: "PiercingAttack", PvP: true,
 					KillerEntityCode: "game:player", KillerPlayer: &ingest.Player{UID: k.uid(), Name: k.name}}
@@ -308,6 +476,7 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 		v      vitals
 		pos    ingest.Position
 		joined time.Time
+		home   ingest.Position // where they started; they wander, but come back
 		// heading (radians) drifts a little each tick, so players walk in curves the map can trail.
 		heading float64
 	}
@@ -315,11 +484,14 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 	join := func(now time.Time) {
 		for range 50 {
 			p := &roster[g.rng.IntN(len(roster))]
+			if len(cfg.players) > 0 {
+				p = byName(cfg.players[g.rng.IntN(len(cfg.players))])
+			}
 			if _, ok := online[p.name]; ok {
 				continue
 			}
-			op := &onlinePlayer{p: p, v: vitals{health: 15, saturation: 1300}, joined: now, heading: g.rng.Float64() * 2 * math.Pi,
-				pos: ingest.Position{X: 512000 + float64(g.rng.IntN(2000)), Y: 110, Z: 512000 + float64(g.rng.IntN(2000))}}
+			h := home(g.rng, p)
+			op := &onlinePlayer{p: p, v: vitals{health: 15, saturation: 1300}, joined: now, heading: g.rng.Float64() * 2 * math.Pi, pos: h, home: h}
 			online[p.name] = op
 			g.emit(ingest.TypePlayerJoin, now, p, &op.pos, ingest.PlayerJoinData{Role: "suplayer"})
 			log.Printf("%s joins", p.name)
@@ -333,7 +505,11 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 	}
 
 	now := time.Now().UTC()
-	for len(online) < cfg.online && len(online) < len(roster) {
+	want := cfg.online
+	if len(cfg.players) > 0 {
+		want = len(cfg.players)
+	}
+	for len(online) < want && len(online) < len(roster) {
 		join(now)
 	}
 	tick := time.NewTicker(5 * time.Second)
@@ -358,6 +534,10 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 			op.v.step(g.rng)
 			// Walk 10-25 blocks along a slowly turning heading; now and then stand still.
 			op.heading += (g.rng.Float64() - 0.5) * 0.8
+			// Strayed far from home: turn back towards it.
+			if dx, dz := op.home.X-op.pos.X, op.home.Z-op.pos.Z; math.Hypot(dx, dz) > 300 {
+				op.heading = math.Atan2(dz, dx) + (g.rng.Float64()-0.5)*0.6
+			}
 			if g.rng.Float64() > 0.1 {
 				step := 10 + g.rng.Float64()*15
 				op.pos.X += math.Round(step * math.Cos(op.heading))
@@ -368,8 +548,8 @@ func runLive(ctx context.Context, c *client, cfg config) error {
 				g.emit(ingest.TypeBlockBroken, now, op.p, &op.pos, ingest.BlockBrokenData{BlockCode: pick(g.rng, minedBlocks)})
 			}
 		}
-		// About once a minute, someone logs off and someone else logs on.
-		if g.rng.Float64() < 1.0/12 {
+		// About once a minute, someone logs off and someone else logs on (unless the line-up is fixed).
+		if len(cfg.players) == 0 && g.rng.Float64() < 1.0/12 {
 			for _, op := range online {
 				leave(op, now)
 				break
@@ -429,3 +609,14 @@ func (c *client) post(ctx context.Context, events []ingest.Event) error {
 func pick[T any](rng *rand.Rand, xs []T) T { return xs[rng.IntN(len(xs))] }
 
 func ptr[T any](v T) *T { return &v }
+
+// byName finds a player in the roster; an unknown name is fatal, since it's a typo in -players.
+func byName(name string) *fakePlayer {
+	for i := range roster {
+		if roster[i].name == name {
+			return &roster[i]
+		}
+	}
+	log.Fatalf("no player named %q in the roster", name)
+	return nil
+}

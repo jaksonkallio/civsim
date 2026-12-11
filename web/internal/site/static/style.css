@@ -486,7 +486,8 @@ a.accolade { cursor: pointer; }
 .map-dot, .map-spawn { transition: transform 0.2s ease; }
 .map-dot circle { stroke: var(--map-paper); stroke-width: 2.5; }
 /* Players without a faction colour; a fill attribute (the faction's colour) wins otherwise. */
-.map-dot circle:not([fill]) { fill: var(--accent); }
+/* A player with no faction colours: neutral, so they aren't mistaken for a red faction. */
+.map-dot circle:not([fill]) { fill: var(--ink-soft); }
 .map-dot text {
   font: 600 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   fill: var(--map-ink);
@@ -500,7 +501,7 @@ a.accolade { cursor: pointer; }
 
 /* Trails: dotted (round dots from a near-zero dash), in the player's colour. */
 .map-trails line { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 7; fill: none; }
-.map-trails line:not([stroke]) { stroke: var(--accent); }
+.map-trails line:not([stroke]) { stroke: var(--ink-soft); } /* matching a dot with no faction colours */
 
 /* --- Chronicle ------------------------------------------------------------------------------ */
 
