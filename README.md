@@ -194,18 +194,33 @@ All of the mod's settings live in `ModConfig/civsim.json`. Here's a full example
 | `Realm` | The realm's name, when it's open, and exile. Leave it out and the server is always open, with no exile. |
 | `Realm.Name` | The realm's name, shown on the site instead of the world's name. |
 | `Realm.TimeZone` | The time zone the schedule is written in, e.g. `America/Chicago`. Default: `UTC`. |
-| `Realm.Start`, `Realm.End` | No sessions before `Start` or after `End`. Both are optional. `End` isn't included: `2027-01-01` means the realm runs through December 31. |
-| `Realm.Schedules` | When sessions run. Each has days (`DaysOfWeek` like `"MON"`, and/or `DaysOfMonth` like `29`), a start time `At` in 24-hour time, and a `Duration` like `"4h"` or `"90m"`. With no schedules, the server is always open. |
-| `Realm.WarnMinutesBefore` | When to warn players before a session ends, in minutes. Default: 60, 15, 5 and 1. |
+| `Realm.Start`, `Realm.End` | No sessions before `Start` or after `End`; a session that would run past `End` is cut short. Both are optional. Either a date (`2026-12-01`, meaning midnight) or a date and time (`2026-12-01T19:00`). `End` isn't included: `2027-01-01` means the realm runs through December 31. |
+| `Realm.Schedules` | When sessions run. Each has days (`DaysOfWeek` like `"MON"` or `"Monday"`, and/or `DaysOfMonth` like `29`; with neither, every day), a start time `At` in 24-hour time, and a `Duration` like `"4h"`, `"90m"` or `"1h30m"`. For two sessions on the same day, add two schedules. With no schedules, the server is always open. |
+| `Realm.WarnMinutesBefore` | When to warn players before a session ends, in minutes. `[]` turns warnings off. Default: 60, 15, 5 and 1. |
 | `Realm.ExileDuration` | How long a player who dies must stay away, counting only time the server is open, so an exile can't be skipped by waiting for the next session. Empty means no exile. |
 
-Outside a session, players who try to join are told when the next one starts, and anyone online is sent away when it ends. Admins can always join, and aren't exiled. In game, anyone can type `/realm` to see the schedule. Admins can use `/civsim exiles` and `/civsim pardon <player>`.
+Outside a session, players who try to join are told when the next one starts, and anyone online is sent away when it ends. Every death counts toward exile: other players, creatures, falls, hunger. Admins can always join, and aren't exiled; other roles can be given the same freedom with the `joinanytime` privilege. If the `Realm` settings have a mistake, such as an unknown time zone, the server log says what's wrong and the server stays open, so a typo can't lock everyone out.
 
-Every setting, and how the mod works, is in [`mod/README.md`](mod/README.md).
+### Commands
+
+| Command | Who | What it does |
+|---|---|---|
+| `/realm` | anyone | Whether the realm is open, its next sessions, and the exile for dying |
+| `/faction` | anyone | Show your factions' heraldry. `/faction palette` and `/faction crests` list the choices. |
+| `/faction colors <primary> <secondary>` | faction leader | Set the faction's colours (`/faction colors reset` clears them) |
+| `/faction crest <name>` | faction leader | Set the crest (`/faction crest none` clears it) |
+| `/faction motto <text>` | faction leader | Set a motto of up to 80 characters (`/faction motto` alone clears it) |
+| `/faction choose <faction name>` | leader of several | Choose which faction the commands above change |
+| `/civsim status` | admin | Where reports go, how many have been sent or are waiting, and the last error |
+| `/civsim flush` | admin | Send waiting reports now |
+| `/civsim exiles` | admin | Who's in exile, and until when |
+| `/civsim pardon <player>` | admin | End a player's exile early, e.g. after a death to a glitch. Works while they're offline. |
+
+A faction is a Vintage Story player group, and its leader is the group's owner.
 
 ## Manifest
 
-- `mod/`: the Vintage Story server mod (C#), which reports what players do. See `mod/README.md`.
+- `mod/`: the Vintage Story server mod (C#), which reports what players do. See `mod/README.md` for working on it.
 - `web/`: the Go backend that stores those stats and serves the live site. See `web/README.md`, which also covers building and deploying it with Nix (`flake.nix`).
 - `compose.yaml`: runs the site and its database with Docker Compose, from the image CI builds from `web/Dockerfile` and publishes to `ghcr.io/jaksonkallio/civsim-web`.
 
