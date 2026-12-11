@@ -85,7 +85,7 @@ in
       example = "/run/secrets/civsim-webhooks.json";
       description = ''
         The webhooks file (CIVSIM_WEBHOOKS_FILE) that new Chronicle entries are mirrored to; see
-        web/README.md. It holds webhook URLs, which are secrets, so give its path as a string
+        the README. It holds webhook URLs, which are secrets, so give its path as a string
         (a Nix path would be copied into the store). The service reads it as a systemd
         credential, so it can stay readable by root alone.
       '';
