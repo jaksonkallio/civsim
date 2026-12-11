@@ -289,7 +289,7 @@ public class RealmScheduleTests
     {
         var c = new RealmConfig();
         c.Sanitize();
-        Assert.Equal(new[] { 15, 5, 1 }, c.WarnMinutesBefore);
+        Assert.Equal(new[] { 60, 15, 5, 1 }, c.WarnMinutesBefore);
 
         c.WarnMinutesBefore = new() { 1, 30, 0, 30 };
         c.Sanitize();

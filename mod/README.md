@@ -61,7 +61,7 @@ The `Realm` section names the playthrough and sets when it's open. Players can o
     { "DaysOfWeek": ["SAT"], "At": "15:00", "Duration": "8h" },
     { "DaysOfMonth": [29, 30, 31], "At": "19:00", "Duration": "4h" }
   ],
-  "WarnMinutesBefore": [15, 5, 1],
+  "WarnMinutesBefore": [60, 15, 5, 1],
   "ExileDuration": "1h"
 }
 ```
@@ -73,7 +73,7 @@ The `Realm` section names the playthrough and sets when it's open. Players can o
 | `Start` | `""` | No session before this. A date (`2026-12-01`, meaning midnight in `TimeZone`), a local time (`2026-12-01T19:00`), or an instant with an offset (`2026-12-01T19:00:00-06:00`). Empty means no bound. |
 | `End` | `""` | No session runs past this; a session that would is cut short. Same forms as `Start`, and exclusive: `2027-01-01` means the realm runs through December 31. |
 | `Schedules` | `[]` | Recurring sessions. Each runs on `DaysOfWeek` (`"MON"` or `"Monday"`) and/or `DaysOfMonth` (1 to 31): a day in either list counts, and with neither, every day does. `At` is when it starts, as a 24-hour time (`"19:00"`), and `Duration` is how long it lasts (`4h`, `90m`, `1h30m`). For several start times a day, add a schedule for each. Overlapping sessions merge into one. |
-| `WarnMinutesBefore` | `[15, 5, 1]` | When to warn players before a session ends. `[]` turns warnings off. |
+| `WarnMinutesBefore` | `[60, 15, 5, 1]` | When to warn players before a session ends. `[]` turns warnings off. |
 | `ExileDuration` | `""` | How long a player who dies is exiled, in session time: `1h`, `90m`. Empty turns exile off. See [Exile](#exile). |
 
 With no schedules the realm is open throughout its bounds, and with no bounds either (the default), it's always open and nothing is enforced. If the section is invalid (an unknown time zone, a day that doesn't exist), the server log says what's wrong and **the realm stays open**, so a typo can't lock everyone out.

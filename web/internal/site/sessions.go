@@ -40,6 +40,9 @@ type realmStatus struct {
 	Headline string // "Open", "Resting", ...
 	Detail   string // "until 11:00 PM CST", "next session Tue Dec 8, 7:00 PM CST"
 	Relative string // "3h 20m left", "in 2 days"
+	// Remaining is how long the running session has left, compactly ("2h", "14m"), for the Sessions
+	// tab; empty when the realm is closed or open with no end.
+	Remaining string
 }
 
 // realmStatusAt works out the realm's status from its schedule. Nil when the realm has no
@@ -72,6 +75,7 @@ func realmStatusAt(rs store.RealmSchedule, now time.Time, loc *time.Location) *r
 		if current.EndsAt != nil {
 			st.Detail = "until " + formatSessionTime(*current.EndsAt, now, loc)
 			st.Relative = formatSpan(current.EndsAt.Sub(now)) + " left"
+			st.Remaining = formatRemaining(current.EndsAt.Sub(now))
 		}
 		return st
 	case next != nil && rs.StartsAt != nil && now.Before(*rs.StartsAt):
@@ -116,6 +120,19 @@ func formatSpan(d time.Duration) string {
 	default:
 		days := (minutes + 12*60) / (24 * 60) // to the nearest day
 		return plural(days, "day")
+	}
+}
+
+// formatRemaining is a time left in one unit, for a tab: "3d", "2h" (whole hours, rounded down),
+// "14m" (rounded up, so it never reads 0m while the session is still open).
+func formatRemaining(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	default:
+		return fmt.Sprintf("%dm", int((d+time.Minute-1)/time.Minute))
 	}
 }
 
@@ -184,7 +201,7 @@ type sessionView struct {
 
 func (s *Site) sessionsPage(c *echo.Context) error {
 	ctx := c.Request().Context()
-	world, worlds, err := s.loadWorld(ctx, c.Param("worldID"))
+	world, err := s.loadWorld(ctx, c.Param("worldID"))
 	if err != nil {
 		return s.worldError(c, err)
 	}
@@ -196,7 +213,7 @@ func (s *Site) sessionsPage(c *echo.Context) error {
 	loc := s.realmLocation(rs)
 	d := sessionsData{
 		layout: layout{
-			Title: "Sessions of " + world.DisplayName(), World: &world, Worlds: worlds, Section: "sessions",
+			Title: "Sessions of " + world.DisplayName(), World: &world, Online: s.onlineCount(ctx, world.WorldID), Section: "sessions",
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Sessions", ""}},
 		},
 		Reported: ok,

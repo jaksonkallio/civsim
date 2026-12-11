@@ -99,7 +99,7 @@ type accoladesData struct {
 
 func (s *Site) accoladesPage(c *echo.Context) error {
 	ctx := c.Request().Context()
-	world, worlds, err := s.loadWorld(ctx, c.Param("worldID"))
+	world, err := s.loadWorld(ctx, c.Param("worldID"))
 	if err != nil {
 		return s.worldError(c, err)
 	}
@@ -109,7 +109,7 @@ func (s *Site) accoladesPage(c *echo.Context) error {
 	}
 	return s.render(c, http.StatusOK, "accolades.html", "layout", accoladesData{
 		layout: layout{
-			Title: "Accolades of " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID), Section: "accolades",
+			Title: "Accolades of " + world.DisplayName(), World: &world, Realm: s.realmStatus(ctx, world.WorldID), Online: s.onlineCount(ctx, world.WorldID), Section: "accolades",
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Accolades", ""}},
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "accolades"),
@@ -123,7 +123,7 @@ func (s *Site) accoladesStream(c *echo.Context) error {
 	if err != nil {
 		return s.worldError(c, err)
 	}
-	return s.stream(c, world.WorldID, func(ch live.Change) bool { return !ch.Chronicle }, func(ctx context.Context) (string, error) {
+	return s.stream(c, world, "accolades", func(ch live.Change) bool { return !ch.Chronicle }, func(ctx context.Context) (string, error) {
 		l, err := s.loadAccoladesLive(ctx, world)
 		if err != nil {
 			return "", err

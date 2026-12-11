@@ -1,6 +1,5 @@
 {{define "content"}}
 <h1>Accolades <small>of {{.World.DisplayName}}</small></h1>
-<p class="lede">Titles held by the realm's best. A title passes to whoever does better, the moment they do.</p>
 
 {{/* Opens the live stream; the server patches #accolades-live as standings change. */}}
 <div data-init="@get('{{.LiveURL}}', {retry: 'always', retryMaxCount: 1000})"></div>

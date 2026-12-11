@@ -114,12 +114,27 @@ func TestSessionsPage(t *testing.T) {
 
 	rs := decemberRealm()
 	fs.realm = &rs
+	// Closed: the tab is plain, and a banner says when the realm next opens.
 	players := get(e, "/worlds/w-jan/players").Body.String()
-	for _, want := range []string{`href="/worlds/w-jan/sessions">Sessions</a>`, `class="realm-pill resting"`, "Resting<span class=\"realm-pill-detail\"> · next session Sat 3:00 PM CST</span>"} {
+	for _, want := range []string{`href="/worlds/w-jan/sessions">Sessions</a>`, `class="realm-banner"`,
+		"<strong>Resting</strong> · next session Sat 3:00 PM CST", `href="/worlds/w-jan/sessions">See sessions →</a>`} {
 		if !strings.Contains(players, want) {
-			t.Errorf("players page lacks %q", want)
+			t.Errorf("players page, realm resting, lacks %q", want)
 		}
 	}
+
+	// Open: the tab says how long the session has left.
+	open := decemberRealm()
+	open.Sessions = append(open.Sessions, session(utc(time.December, 10, 15), utc(time.December, 10, 17)))
+	fs.realm = &open
+	if players := get(e, "/worlds/w-jan/players").Body.String(); !strings.Contains(players,
+		`href="/worlds/w-jan/sessions">Sessions <span class="tab-note" title="Open until 11:00 AM CST">1h</span></a>`) {
+		t.Error("players page's Sessions tab lacks the time left in the session")
+	}
+	if players := get(e, "/worlds/w-jan/players").Body.String(); strings.Contains(players, `class="realm-banner"`) {
+		t.Error("players page shows the closed-realm banner during a session")
+	}
+	fs.realm = &rs
 
 	rec := get(e, "/worlds/w-jan/sessions")
 	body := rec.Body.String()
@@ -146,5 +161,23 @@ func TestSessionsPage(t *testing.T) {
 	rs.ReportedAt = now.Add(-5 * time.Hour)
 	if body := get(e, "/worlds/w-jan/sessions").Body.String(); !strings.Contains(body, "last reported 5 hours ago; it may be down") {
 		t.Error("stale report not flagged")
+	}
+}
+
+func TestFormatRemaining(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		30 * time.Second:              "1m",
+		14 * time.Minute:              "14m",
+		14*time.Minute + time.Second:  "15m",
+		59 * time.Minute:              "59m",
+		time.Hour:                     "1h",
+		2*time.Hour + 50*time.Minute:  "2h",
+		23*time.Hour + 59*time.Minute: "23h",
+		24 * time.Hour:                "1d",
+		70 * time.Hour:                "2d",
+	} {
+		if got := formatRemaining(d); got != want {
+			t.Errorf("formatRemaining(%v) = %q, want %q", d, got, want)
+		}
 	}
 }
