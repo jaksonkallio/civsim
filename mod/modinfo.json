@@ -4,7 +4,7 @@
   "name": "Civilization Simulator",
   "authors": ["Jakson Kallio"],
   "description": "Reports in-game events (blocks, deaths, kills, sessions, chat) to an external Civilization Simulator stats service.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "side": "Server",
   "requiredOnClient": false,
   "dependencies": {
