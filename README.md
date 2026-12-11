@@ -1,10 +1,171 @@
 # Civilization Simulator
 Adds a new interface for Vintage Story multiplayer worlds for better community building and roleplay. A server mod records what players do, and a site shows live stats, factions, accolades, and a chronicle of the realm. The server mod also adds configurable session schedules, player death exile durations, and other features.
 
+## Screenshots
+
+## Features
+
+- **Adventurers, live:** everyone who has played the realm, grouped by faction, with who's online right now, their health and hunger, play time, and when they were last seen.
+- **Player pages:** each adventurer's stats, live vitals charts, playtime heatmap, and accolades.
+- **Factions with heraldry:** Vintage Story player groups become factions. Their leaders choose colours, a crest and a motto in game with `/faction`, and the site draws them as shields.
+- **Accolades:** titles such as Builder, Ruthless and Wayfarer based on stats. Update live as a new adventurer takes the lead.
+- **Live map:** where online adventurers are, in their faction's colours, with short trails of where they've just been.
+- **The Chronicle:** the realm's history told as a story: arrivals, deaths, factions founded and joined, titles changing hands, and milestones. It can also be posted to a Discord channel or any webhook.
+- **Session schedules:** open the server only at set times ("Mondays and Tuesdays at 7 PM for 4 hours"), within optional start and end dates. Players are warned before a session ends and told when the next one starts.
+- **Exile:** players who die must sit out a configurable amount of session time. Admins can pardon.
+- **Realms of old:** when you start a new world, the old world's stats stay on the site as a past realm indefinitely.
+- **Server-side only:** players install nothing. If the site is down, the mod queues its reports and sends later.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    players["players"] -->|join| server["Vintage Story server<br/>+ civsim mod"]
+    server -->|"writes stats"| site["civsim site"]
+    site <-->|stores stats in| db[("database")]
+    viewers["web browser"] -->|"view"| site
+    site -.->|"optional: posts Chronicle feed"| discord["Discord channel"]
+    site -.->|"optional: posts Chronicle feed"| generic_webhook["generic webhook"]
+```
+
+There are two parts to run:
+
+- **The mod** goes on your Vintage Story server. It watches what players do and sends data to the site. It's server-side only: players don't install anything.
+- **The site** is a small program with its own database. It stores the stats that the mod sends. It shows a webpage that anyone can visit to see adventurers, accolades, chronicle feed, etc. It can run on the same machine as the game server or a different one.
+
+## Setting up the site
+
+There are two ways to run it. Most people should use **Docker Compose**. If your server runs NixOS, use the **NixOS module** instead.
+
+### Option 1: With Docker Compose
+
+You need [Docker](https://docs.docker.com/engine/install/) installed (Docker Desktop on Windows or Mac). Docker Compose comes with it.
+
+1. Make a folder for the site, and download [`compose.yaml`](compose.yaml) into it:
+
+   ```sh
+   mkdir civsim && cd civsim
+   curl -O https://raw.githubusercontent.com/jaksonkallio/civsim/main/compose.yaml
+   ```
+
+2. Open `compose.yaml` in a text editor and change two things:
+   - `CIVSIM_API_KEY`: generate a long random secret, like a password. The mod will send it with every report, so nobody else can send made-up stats to your site. You'll put the same value in the mod's config.
+   - `TZ`: the time zone to show times in, e.g. `America/New_York` or `Europe/London`.
+
+3. Start it:
+
+   ```sh
+   docker compose up -d
+   ```
+
+4. Open http://localhost:8080 (or `http://<that machine's IP>:8080` from another computer). It will say no realms are recorded yet, until the mod reports in.
+
+The stats are kept in a Docker volume, so they survive restarts and updates. `docker compose down -v` would delete them.
+
+### Option 2: With NixOS
+
+The repository is a Nix flake with a NixOS module. Add it to your system flake's inputs and turn it on:
+
+```nix
+# flake.nix
+inputs.civsim = {
+  url = "github:jaksonkallio/civsim";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+```nix
+# configuration.nix (with `inputs` passed in as a module argument)
+{
+  imports = [ inputs.civsim.nixosModules.default ];
+
+  services.civsim-web = {
+    enable = true;
+    # A file containing CIVSIM_API_KEY=<a long random secret>. Keep it out of the Nix store.
+    environmentFile = "/run/secrets/civsim.env";
+    timeZone = "America/Chicago";
+    # To reach it from other machines without a reverse proxy in front:
+    # address = "0.0.0.0";
+    # openFirewall = true;
+  };
+}
+```
+
+It sets up its own PostgreSQL database on the same machine, with no password to manage, and runs as its own sandboxed user. By default it only listens on `127.0.0.1:8080`, for a reverse proxy such as Caddy or nginx to put in front. See [`web/README.md`](web/README.md#nix) for every option.
+
+### Site settings
+
+Both ways take the same settings, as environment variables. In `compose.yaml` they go under `environment:`; on NixOS, use the module's options or `environmentFile`.
+
+| Setting | What it does |
+|---|---|
+| `CIVSIM_API_KEY` | The secret the mod must send. Strongly recommended. Without it, anyone who can reach the site can send it stats. |
+| `TZ` | The time zone the site shows times in (`timeZone` on NixOS). |
+| `CIVSIM_PUBLIC_URL` | The address people use to reach the site, e.g. `https://civsim.example.com`. Only needed for links in Discord messages. |
+| `CIVSIM_WEBHOOKS_FILE` | A file listing Discord channels (or other webhooks) to post Chronicle news to. See [Chronicle webhooks](web/README.md#chronicle-webhooks). |
+| `DATABASE_URL` | Where the database is. Already set up for you by both. |
+
+The site is a normal website on port 8080. People on the LAN can visit `http://<IP address>:8080`. To share it over the internet, you can forward that port on your router, but you should also use a reverse proxy in front like [nginx](https://nginx.org/), [Traefik](https://doc.traefik.io/traefik/getting-started/), or [Caddy](https://caddyserver.com) in order to use HTTPS.
+
+## Setting up the mod
+
+You need a Vintage Story **1.22.7 or newer** dedicated server.
+
+1. Download the newest `civsim_<version>.zip` from this repository's [Releases](https://github.com/jaksonkallio/civsim/releases), under the latest `mod-v…` release.
+2. Put the zip, as it is, in your server's `Mods` folder.
+3. Start the server once. The mod creates its config file, `ModConfig/civsim.json`, in the server's data folder, and runs in "dry-run" mode: it only writes to the server log until you tell it where the site is.
+4. Stop the server, edit `ModConfig/civsim.json`, and start it again:
+
+```json
+{
+  "Endpoint": "http://localhost:8080/api/v1/events",
+  "ApiKey": "the same secret as CIVSIM_API_KEY on the site",
+  "ServerId": "my-server"
+}
+```
+
+- `Endpoint` is the site's address with `/api/v1/events` on the end. Use `localhost` if the site runs on the same machine as the game server, or the site machine's IP address if not, e.g. `http://192.168.1.20:8080/api/v1/events`.
+- `ApiKey` must match the site's `CIVSIM_API_KEY` exactly.
+- `ServerId` is any name for your server. It ties your worlds together, so the stats of a world you reset stay listed as an older realm of the same server.
+
+Leave the other settings the file contains at their defaults for now. To check it's working, type `/civsim status` in the server console: it shows how many reports have been sent. The site's front page should then show your world.
+
+### Sessions and exile
+
+The mod can also keep the server to a play schedule and exile players who die, all set in the same file under `"Realm"`. For example, a December server open on Monday and Tuesday evenings and Saturday afternoons, where dying costs an hour of play:
+
+```json
+"Realm": {
+  "Name": "December 2026",
+  "TimeZone": "America/Chicago",
+  "Start": "2026-12-01",
+  "End": "2027-01-01",
+  "Schedules": [
+    { "DaysOfWeek": ["MON", "TUE"], "At": "19:00", "Duration": "4h" },
+    { "DaysOfWeek": ["SAT"], "At": "15:00", "Duration": "8h" }
+  ],
+  "ExileDuration": "1h"
+}
+```
+
+| Setting | What it does |
+|---|---|
+| `Name` | The realm's name, shown on the site instead of the world's name. |
+| `TimeZone` | The time zone the schedule is written in, e.g. `America/Chicago`. |
+| `Start`, `End` | No sessions before `Start` or after `End`. Both are optional. `End` isn't included: `2027-01-01` means the realm runs through December 31. |
+| `Schedules` | When sessions run. Each has days (`DaysOfWeek` like `"MON"`, and/or `DaysOfMonth` like `29`), a start time `At` in 24-hour time, and a `Duration` like `"4h"` or `"90m"`. With no schedules, the server is always open. |
+| `ExileDuration` | How long a player who dies must stay away, counting only time the server is open, so an exile can't be skipped by waiting for the next session. Empty means no exile. |
+| `WarnMinutesBefore` | When to warn players before a session ends. Default: 60, 15, 5 and 1 minutes. |
+
+Outside a session, players who try to join are told when the next one starts, and anyone online is sent away when it ends. Admins can always join, and aren't exiled. In game, anyone can type `/realm` to see the schedule. Admins can use `/civsim exiles` and `/civsim pardon <player>`.
+
+Every setting, and how the mod works, is in [`mod/README.md`](mod/README.md).
+
 ## Manifest
 
 - `mod/`: the Vintage Story server mod (C#), which reports what players do. See `mod/README.md`.
 - `web/`: the Go backend that stores those stats and serves the live site. See `web/README.md`, which also covers building and deploying it with Nix (`flake.nix`).
+- `compose.yaml`: runs the site and its database with Docker Compose, from the image CI builds from `web/Dockerfile` and publishes to `ghcr.io/jaksonkallio/civsim-web`.
 
 ## Use of AI Statement
 I'm an experienced backend engineer that uses Go every day for work, and have been for several years. I have kids and a full-time job so I find AI valuable to iterate on passion projects such as this one in the little free time I have. I do not "vibe code": all AI output is checked thoroughly, unit tested, and I'm very critical/opinionated about code style, cleanliness, and technical correctness.
