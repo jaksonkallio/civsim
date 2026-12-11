@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Vintagestory.API.Server;
 
-namespace CivSim.Sessions;
+namespace Realmkeeper.Sessions;
 
 /// <summary>
 /// When each exiled player died. Only the death is kept: when they may return is worked out from
@@ -11,7 +11,7 @@ namespace CivSim.Sessions;
 /// </summary>
 public sealed class ExileStore
 {
-    private const string SaveKey = "civsim:exiles";
+    private const string SaveKey = "realmkeeper:exiles";
 
     private readonly ICoreServerAPI _api;
     /// <summary>Time of death (UTC) by player uid.</summary>
@@ -29,7 +29,7 @@ public sealed class ExileStore
         }
         catch (JsonException e)
         {
-            _api.Logger.Error("[civsim] Exiles in the save are unreadable; starting fresh: {0}", e.Message);
+            _api.Logger.Error("[realmkeeper] Exiles in the save are unreadable; starting fresh: {0}", e.Message);
         }
     }
 

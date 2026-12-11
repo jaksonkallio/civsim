@@ -2,8 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AssemblyName>CivSim</AssemblyName>
-    <RootNamespace>CivSim</RootNamespace>
+    <AssemblyName>Realmkeeper</AssemblyName>
+    <RootNamespace>Realmkeeper</RootNamespace>
     <!-- The version lives only in modinfo.json, which the game reads; the assembly and the zip's name take it from there. -->
     <ModVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/modinfo.json')), '"version"\s*:\s*"([^"]+)"').Groups[1].Value)</ModVersion>
     <Version>$(ModVersion)</Version>
@@ -20,7 +20,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The unit tests are their own project (tests/CivSim.Tests.csproj). -->
+    <!-- The unit tests are their own project (tests/Realmkeeper.Tests.csproj). -->
     <Compile Remove="tests/**" />
   </ItemGroup>
 
@@ -39,7 +39,7 @@
   <ItemGroup>
     <None Include="modinfo.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Shared with the stats site, which renders the same names: the single source of truth for faction heraldry. -->
-    <EmbeddedResource Include="../web/internal/factions/heraldry.json" LogicalName="CivSim.heraldry.json" />
+    <EmbeddedResource Include="../web/internal/factions/heraldry.json" LogicalName="Realmkeeper.heraldry.json" />
   </ItemGroup>
 
   <!-- Without this, an unreadable modinfo.json would leave Version empty and the SDK would quietly call it 1.0.0. -->
@@ -52,10 +52,10 @@
            Text="VintagestoryAPI.dll or VintagestoryLib.dll not found. Set the VINTAGE_STORY environment variable to your Vintage Story install directory (or pass -p:VintageStoryPath=...)." />
   </Target>
 
-  <!-- `dotnet build -c Release` produces dist/civsim_<version>.zip, ready to drop into the server's Mods/ folder. -->
+  <!-- `dotnet build -c Release` produces dist/realmkeeper_<version>.zip, ready to drop into the server's Mods/ folder. -->
   <Target Name="PackageMod" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
     <MakeDir Directories="$(MSBuildProjectDirectory)/dist" />
-    <ZipDirectory SourceDirectory="$(OutDir)" DestinationFile="$(MSBuildProjectDirectory)/dist/civsim_$(Version).zip" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(OutDir)" DestinationFile="$(MSBuildProjectDirectory)/dist/realmkeeper_$(Version).zip" Overwrite="true" />
   </Target>
 
 </Project>

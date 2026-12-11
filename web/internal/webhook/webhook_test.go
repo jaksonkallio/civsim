@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/chronicle"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/chronicle"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 var now = time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
@@ -133,7 +133,7 @@ func TestDiscordMessage(t *testing.T) {
 		{Key: "death:old", Kind: chronicle.KindDied, At: now.Add(-10 * time.Minute), PlayerName: "Bob", Detail: chronicle.DeathFall},
 	}}
 	ep := newEndpoint(t)
-	s := startSender(t, st, "https://civsim.example", Hook{Name: "d", URL: ep.srv.URL, Format: FormatDiscord})
+	s := startSender(t, st, "https://realmkeeper.example", Hook{Name: "d", URL: ep.srv.URL, Format: FormatDiscord})
 	s.ChronicleAdded("w1", keys(st.records))
 
 	got := ep.wait(1)
@@ -156,8 +156,8 @@ func TestDiscordMessage(t *testing.T) {
 	slain := msg.Embeds[0].Description
 	for _, want := range []string{
 		"⚔️ ",
-		`[Nyx_Thorn](https://civsim.example/worlds/w1/players/Nyx_Thorn)`, // Discord shows escapes in a label literally
-		`[Alice (the bold)](https://civsim.example/worlds/w1/players/Alice%20%28the%20bold%29)`,
+		`[Nyx_Thorn](https://realmkeeper.example/worlds/w1/players/Nyx_Thorn)`, // Discord shows escapes in a label literally
+		`[Alice (the bold)](https://realmkeeper.example/worlds/w1/players/Alice%20%28the%20bold%29)`,
 	} {
 		if !strings.Contains(slain, want) {
 			t.Errorf("slain embed %q lacks %q", slain, want)
@@ -167,7 +167,7 @@ func TestDiscordMessage(t *testing.T) {
 		t.Errorf("slain embed colour %x, timestamp %s", msg.Embeds[0].Color, msg.Embeds[0].Timestamp)
 	}
 	// A faction name can't close the label early or add a link of its own.
-	if d := msg.Embeds[1].Description; !strings.Contains(d, "[**Way(seekers)(https://evil.example)**](https://civsim.example/worlds/w1/players#faction-7)") || strings.Contains(d, "](https://evil") {
+	if d := msg.Embeds[1].Description; !strings.Contains(d, "[**Way(seekers)(https://evil.example)**](https://realmkeeper.example/worlds/w1/players#faction-7)") || strings.Contains(d, "](https://evil") {
 		t.Errorf("faction embed: %q", d)
 	}
 	if msg.Embeds[1].Color == colorPlain || msg.Embeds[1].Color == 0 {
@@ -232,12 +232,12 @@ func TestJSONSigned(t *testing.T) {
 		{Key: "death:e1", Kind: chronicle.KindSlain, At: now, PlayerUID: "u2", PlayerName: "Bob", OtherPlayerUID: "u1", OtherName: "Alice"},
 	}}
 	ep := newEndpoint(t)
-	s := startSender(t, st, "https://civsim.example", Hook{URL: ep.srv.URL, Format: FormatJSON, Secret: "hunter2"})
+	s := startSender(t, st, "https://realmkeeper.example", Hook{URL: ep.srv.URL, Format: FormatJSON, Secret: "hunter2"})
 	s.ChronicleAdded("w1", []string{"death:e1"})
 	got := ep.wait(1)[0]
 
-	ts := got.header.Get("X-Civsim-Timestamp")
-	if ts != fmt.Sprint(now.Unix()) || got.header.Get("X-Civsim-Signature") != "sha256="+signature("hunter2", ts, got.body) {
+	ts := got.header.Get("X-Realmkeeper-Timestamp")
+	if ts != fmt.Sprint(now.Unix()) || got.header.Get("X-Realmkeeper-Signature") != "sha256="+signature("hunter2", ts, got.body) {
 		t.Errorf("bad signature headers: %v", got.header)
 	}
 	var p jsonPayload
@@ -245,8 +245,8 @@ func TestJSONSigned(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := p.Entries[0]
-	if p.World.ServerID != "main" || p.World.URL != "https://civsim.example/worlds/w1/chronicle" || e.Kind != chronicle.KindSlain ||
-		e.Player.Name != "Bob" || e.OtherPlayer.UID != "u1" || e.Player.URL != "https://civsim.example/worlds/w1/players/Bob" ||
+	if p.World.ServerID != "main" || p.World.URL != "https://realmkeeper.example/worlds/w1/chronicle" || e.Kind != chronicle.KindSlain ||
+		e.Player.Name != "Bob" || e.OtherPlayer.UID != "u1" || e.Player.URL != "https://realmkeeper.example/worlds/w1/players/Bob" ||
 		!strings.Contains(e.Text, "Alice") || !strings.Contains(e.Text, "Bob") {
 		t.Errorf("payload: %s", got.body)
 	}
@@ -312,10 +312,10 @@ func TestLoadConfig(t *testing.T) {
 			t.Errorf("accepted %s", bad)
 		}
 	}
-	if _, err := PublicURL("civsim.example"); err == nil {
+	if _, err := PublicURL("realmkeeper.example"); err == nil {
 		t.Error("PublicURL accepted a URL without a scheme")
 	}
-	if u, _ := PublicURL("https://civsim.example/"); u != "https://civsim.example" {
+	if u, _ := PublicURL("https://realmkeeper.example/"); u != "https://realmkeeper.example" {
 		t.Errorf("PublicURL kept the trailing slash: %q", u)
 	}
 }

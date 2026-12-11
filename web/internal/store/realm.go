@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
 )
 
 // realmScheduleJSON is how a schedule is kept in realm_schedules.schedules.

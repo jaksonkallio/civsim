@@ -1,4 +1,4 @@
-# civsim web
+# Realmkeeper site
 
 Notes for working on the site. Running it, its settings and Chronicle webhooks are in the [main README](../README.md#setting-up-the-site).
 
@@ -29,7 +29,7 @@ export DATABASE_URL='postgres:///localdev?host=/run/postgresql&user=localdev'   
 CGO_ENABLED=0 go run .
 ```
 
-Migrations run automatically at startup ([golang-migrate](https://github.com/golang-migrate/migrate)). Extra parameters on `DATABASE_URL` (e.g. `search_path=...`) become session settings, which is how the showcase and the integration tests get their own schema. The other settings are in the [main README](../README.md#site-settings). Without `CIVSIM_API_KEY` there's no auth, and a warning is logged.
+Migrations run automatically at startup ([golang-migrate](https://github.com/golang-migrate/migrate)). Extra parameters on `DATABASE_URL` (e.g. `search_path=...`) become session settings, which is how the showcase and the integration tests get their own schema. The other settings are in the [main README](../README.md#site-settings). Without `REALMKEEPER_API_KEY` there's no auth, and a warning is logged.
 
 Nothing here needs cgo. `CGO_ENABLED=0` is only needed because this shell exports `CGO_ENABLED=1` without a C compiler on the PATH.
 
@@ -46,14 +46,14 @@ Nothing here needs cgo. `CGO_ENABLED=0` is only needed because this shell export
 The repo is a flake (`flake.nix` at its root, the rest in `nix/`):
 
 ```sh
-nix build                       # ./result/bin/civsim-web, after running the unit tests
+nix build                       # ./result/bin/realmkeeper-web, after running the unit tests
 nix develop                     # Go, gopls and Postgres
 nix build .#checks.x86_64-linux.nixos -L   # boots a VM with the NixOS module and a real Postgres
 ```
 
-The NixOS module (`nix/module.nix`; its options are in the main README) runs Postgres on the host by default, with a `civsim` database and role reached over the Unix socket with peer authentication. Secret files are read by systemd (the webhooks file as a credential), so they can stay readable by root alone, and the service runs as its own `civsim` user, sandboxed by systemd. The flake only sees files git tracks, so `git add` new files before `nix build`.
+The NixOS module (`nix/module.nix`; its options are in the main README) runs Postgres on the host by default, with a `realmkeeper` database and role reached over the Unix socket with peer authentication. Secret files are read by systemd (the webhooks file as a credential), so they can stay readable by root alone, and the service runs as its own `realmkeeper` user, sandboxed by systemd. The flake only sees files git tracks, so `git add` new files before `nix build`.
 
-The Docker image is built from `Dockerfile` (distroless, running as `nonroot`) and published to `ghcr.io/jaksonkallio/civsim-web` by CI on `main`; pull requests only build it.
+The Docker image is built from `Dockerfile` (distroless, running as `nonroot`) and published to `ghcr.io/jaksonkallio/realmkeeper-web` by CI on `main`; pull requests only build it.
 
 When `go.mod` or `go.sum` changes, `vendorHash` in `nix/package.nix` must be updated: set it to `lib.fakeHash`, run `nix build`, and copy in the hash it reports.
 
@@ -92,7 +92,7 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 
 ### Chronicle webhooks
 
-`internal/webhook` mirrors new Chronicle entries to the webhooks in `CIVSIM_WEBHOOKS_FILE`. The file's format and the JSON payload are documented for users in the [main README](../README.md#chronicle-webhooks); `subject`, `detail` and `value` in the payload are as in `chronicle_entries`. It's a mirror, not a record: delivery is best-effort and nothing about it is stored.
+`internal/webhook` mirrors new Chronicle entries to the webhooks in `REALMKEEPER_WEBHOOKS_FILE`. The file's format and the JSON payload are documented for users in the [main README](../README.md#chronicle-webhooks); `subject`, `detail` and `value` in the payload are as in `chronicle_entries`. It's a mirror, not a record: delivery is best-effort and nothing about it is stored.
 
 - Only entries the projector has **just written** are sent. A world's first projection and a rebuild after a version bump send nothing.
 - The **5-minute** cut-off is judged against the entry's own time, which for deaths and arrivals comes from the game server's clock.
@@ -106,12 +106,12 @@ Times display in the process's local time zone, `TZ`. The binary embeds the zone
 
 ```sh
 CGO_ENABLED=0 go test ./...                                   # unit tests only
-CIVSIM_TEST_DATABASE_URL="$DATABASE_URL" CGO_ENABLED=0 go test ./...   # plus Postgres integration tests
+REALMKEEPER_TEST_DATABASE_URL="$DATABASE_URL" CGO_ENABLED=0 go test ./...   # plus Postgres integration tests
 ```
 
-Each integration test creates its own `civsim_test_*` schema and drops it afterwards, so it's safe to point at the dev database.
+Each integration test creates its own `realmkeeper_test_*` schema and drops it afterwards, so it's safe to point at the dev database.
 
-**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`. It checks `gofmt`, runs `go vet`, builds, and runs all the tests with the race detector against a Postgres 17 service. Without `CIVSIM_TEST_DATABASE_URL` the integration tests skip themselves, except under CI (where `CI` is set), where they fail instead, so a broken database setup can't pass unnoticed. The same workflow builds and tests the mod, keeps each build's zip as a downloadable artifact for 14 days, and releases each new mod version on `main` as a GitHub release (see the mod README's "Versions and releases"). It builds the Docker image too, and publishes it on `main`. Another job runs `nix flake check`, building the package and running the NixOS VM test with KVM. Go's module and build caches are cached on `go.sum`, and the game files the mod compiles against (`VintagestoryAPI.dll` and `VintagestoryLib.dll`) are cached per game version. The Nix job caches only what the flake builds itself (the check results and the vendored Go modules), not the toolchains `cache.nixos.org` already serves, so a change outside the flake's inputs passes it in seconds.
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`. It checks `gofmt`, runs `go vet`, builds, and runs all the tests with the race detector against a Postgres 17 service. Without `REALMKEEPER_TEST_DATABASE_URL` the integration tests skip themselves, except under CI (where `CI` is set), where they fail instead, so a broken database setup can't pass unnoticed. The same workflow builds and tests the mod, keeps each build's zip as a downloadable artifact for 14 days, and releases each new mod version on `main` as a GitHub release (see the mod README's "Versions and releases"). It builds the Docker image too, and publishes it on `main`. Another job runs `nix flake check`, building the package and running the NixOS VM test with KVM. Go's module and build caches are cached on `go.sum`, and the game files the mod compiles against (`VintagestoryAPI.dll` and `VintagestoryLib.dll`) are cached per game version. The Nix job caches only what the flake builds itself (the check results and the vendored Go modules), not the toolchains `cache.nixos.org` already serves, so a change outside the flake's inputs passes it in seconds.
 
 ### Fake data for local development
 

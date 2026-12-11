@@ -2,7 +2,7 @@
 { lib, buildGoModule }:
 
 buildGoModule {
-  pname = "civsim-web";
+  pname = "realmkeeper-web";
   version = "0.1.0";
 
   # Only web/, without its docs, goes into the build, so changes to the mod or the docs don't
@@ -30,16 +30,16 @@ buildGoModule {
 
   # The module's last path element is "web"; name the binary after the service.
   postInstall = ''
-    mv $out/bin/web $out/bin/civsim-web
+    mv $out/bin/web $out/bin/realmkeeper-web
   '';
 
   # The unit tests run in the build. The integration tests that need Postgres skip themselves
-  # (CIVSIM_TEST_DATABASE_URL is unset); the NixOS test in nix/test.nix covers a real database.
+  # (REALMKEEPER_TEST_DATABASE_URL is unset); the NixOS test in nix/test.nix covers a real database.
 
   meta = {
-    description = "Stats backend and live site for the Civilization Simulator Vintage Story mod";
-    homepage = "https://github.com/jaksonkallio/civsim";
-    mainProgram = "civsim-web";
+    description = "Stats backend and live site for the Realmkeeper Vintage Story mod";
+    homepage = "https://github.com/jaksonkallio/realmkeeper";
+    mainProgram = "realmkeeper-web";
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };
 }

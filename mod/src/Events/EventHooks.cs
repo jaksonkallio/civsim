@@ -1,13 +1,13 @@
-using CivSim.Factions;
-using CivSim.Sessions;
-using CivSim.Transport;
+using Realmkeeper.Factions;
+using Realmkeeper.Sessions;
+using Realmkeeper.Transport;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Config;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.Server;
 
-namespace CivSim.Events;
+namespace Realmkeeper.Events;
 
 /// <summary>
 /// Subscribes to server-side game events and turns them into <see cref="GameEvent"/>s.
@@ -17,7 +17,7 @@ namespace CivSim.Events;
 public sealed class EventHooks
 {
     private readonly ICoreServerAPI _api;
-    private readonly CivSimConfig _config;
+    private readonly RealmkeeperConfig _config;
     private readonly EventSink _sink;
     private readonly HashSet<string> _disabled;
     private readonly FactionStyleStore _styles;
@@ -26,7 +26,7 @@ public sealed class EventHooks
     /// <summary>Player UID -> when their current session started (real time).</summary>
     private readonly Dictionary<string, DateTime> _sessionStart = new();
 
-    public EventHooks(ICoreServerAPI api, CivSimConfig config, EventSink sink, FactionStyleStore styles, SessionGate gate)
+    public EventHooks(ICoreServerAPI api, RealmkeeperConfig config, EventSink sink, FactionStyleStore styles, SessionGate gate)
     {
         _api = api;
         _config = config;
@@ -248,7 +248,7 @@ public sealed class EventHooks
         }
         catch (Exception e)
         {
-            _api.Logger.Error("[civsim] Failed to record {0} event: {1}", type, e);
+            _api.Logger.Error("[realmkeeper] Failed to record {0} event: {1}", type, e);
         }
     }
 

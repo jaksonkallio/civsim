@@ -1,14 +1,14 @@
-using CivSim.Sessions;
+using Realmkeeper.Sessions;
 
-namespace CivSim;
+namespace Realmkeeper;
 
 /// <summary>
-/// Loaded from (and written back to) ModConfig/civsim.json in the server data folder.
+/// Loaded from (and written back to) ModConfig/realmkeeper.json in the server data folder.
 /// Public fields are serialized by the game's config loader.
 /// </summary>
-public class CivSimConfig
+public class RealmkeeperConfig
 {
-    public const string FileName = "civsim.json";
+    public const string FileName = "realmkeeper.json";
 
     /// <summary>
     /// Full URL that event batches are POSTed to, e.g. "http://localhost:8080/api/v1/events".

@@ -1,7 +1,7 @@
-namespace CivSim.Sessions;
+namespace Realmkeeper.Sessions;
 
 /// <summary>
-/// The "Realm" section of ModConfig/civsim.json: the playthrough's name, its bounds, and when
+/// The "Realm" section of ModConfig/realmkeeper.json: the playthrough's name, its bounds, and when
 /// sessions run. Left empty, the realm is always open, as without this mod.
 /// </summary>
 public class RealmConfig

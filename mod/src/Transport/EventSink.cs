@@ -4,10 +4,10 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using CivSim.Events;
+using Realmkeeper.Events;
 using Vintagestory.API.Common;
 
-namespace CivSim.Transport;
+namespace Realmkeeper.Transport;
 
 /// <summary>
 /// Buffers events in memory and POSTs them in batches from a background task, so network I/O
@@ -26,7 +26,7 @@ public sealed class EventSink : IDisposable
 
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(60);
 
-    private readonly CivSimConfig _config;
+    private readonly RealmkeeperConfig _config;
     private readonly ILogger _logger;
     private readonly string _modVersion;
     private readonly HttpClient? _http;
@@ -50,7 +50,7 @@ public sealed class EventSink : IDisposable
 
     public bool DryRun => _http == null;
 
-    public EventSink(CivSimConfig config, ILogger logger, string modVersion)
+    public EventSink(RealmkeeperConfig config, ILogger logger, string modVersion)
     {
         _config = config;
         _logger = logger;
@@ -59,7 +59,7 @@ public sealed class EventSink : IDisposable
         if (!string.IsNullOrEmpty(config.Endpoint))
         {
             _http = new HttpClient { Timeout = TimeSpan.FromSeconds(config.RequestTimeoutSeconds) };
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd($"civsim-mod/{modVersion}");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd($"realmkeeper-mod/{modVersion}");
             if (!string.IsNullOrEmpty(config.ApiKey))
             {
                 _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);

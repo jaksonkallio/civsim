@@ -15,8 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 func TestDeathEntry(t *testing.T) {
@@ -55,19 +55,19 @@ func TestDeathEntry(t *testing.T) {
 
 // --- Integration: projecting a real database ------------------------------------------------
 
-// Runs against a real Postgres when CIVSIM_TEST_DATABASE_URL is set, like the store tests.
+// Runs against a real Postgres when REALMKEEPER_TEST_DATABASE_URL is set, like the store tests.
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	base := os.Getenv("CIVSIM_TEST_DATABASE_URL")
+	base := os.Getenv("REALMKEEPER_TEST_DATABASE_URL")
 	if base == "" {
 		// In CI (GitHub sets CI) a missing database is a broken setup, not a reason to skip.
 		if os.Getenv("CI") != "" {
-			t.Fatal("CIVSIM_TEST_DATABASE_URL must be set in CI")
+			t.Fatal("REALMKEEPER_TEST_DATABASE_URL must be set in CI")
 		}
-		t.Skip("CIVSIM_TEST_DATABASE_URL not set")
+		t.Skip("REALMKEEPER_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	schema := fmt.Sprintf("civsim_test_%d", time.Now().UnixNano())
+	schema := fmt.Sprintf("realmkeeper_test_%d", time.Now().UnixNano())
 	admin, err := pgx.Connect(ctx, base)
 	if err != nil {
 		t.Fatal(err)

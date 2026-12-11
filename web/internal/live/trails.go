@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
 )
 
 // TrailPoint is one recorded position of a player.

@@ -1,5 +1,5 @@
 {
-  description = "Civilization Simulator: a Vintage Story server mod and the stats site it feeds";
+  description = "Realmkeeper: a Vintage Story server mod and the stats site it feeds";
 
   # The same release as the NixOS host it's deployed to, so the module's options match.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
@@ -17,14 +17,14 @@
     in
     {
       packages = forAllSystems (pkgs: rec {
-        civsim-web = pkgs.callPackage ./nix/package.nix { };
-        default = civsim-web;
+        realmkeeper-web = pkgs.callPackage ./nix/package.nix { };
+        default = realmkeeper-web;
       });
 
-      # services.civsim-web: the backend as a systemd service, with a local Postgres by default.
+      # services.realmkeeper-web: the backend as a systemd service, with a local Postgres by default.
       nixosModules = rec {
-        civsim-web = import ./nix/module.nix self;
-        default = civsim-web;
+        realmkeeper-web = import ./nix/module.nix self;
+        default = realmkeeper-web;
       };
 
       devShells = forAllSystems (pkgs: {

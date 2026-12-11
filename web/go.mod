@@ -1,4 +1,4 @@
-module github.com/jaksonkallio/civsim/web
+module github.com/jaksonkallio/realmkeeper/web
 
 go 1.27.4
 

@@ -1,9 +1,9 @@
-using CivSim.Events;
-using CivSim.Transport;
+using Realmkeeper.Events;
+using Realmkeeper.Transport;
 using Vintagestory.API.Common;
 using Vintagestory.API.Server;
 
-namespace CivSim.Sessions;
+namespace Realmkeeper.Sessions;
 
 /// <summary>
 /// Keeps the realm to its schedule: players can only be in the world while a session runs. A
@@ -52,7 +52,7 @@ public sealed class SessionGate
     /// <summary>Players this gate sent away, so their player_leave can say why.</summary>
     private readonly Dictionary<string, string> _sentAway = new();
 
-    public SessionGate(ICoreServerAPI api, CivSimConfig config, EventSink sink, ILogger log)
+    public SessionGate(ICoreServerAPI api, RealmkeeperConfig config, EventSink sink, ILogger log)
     {
         _api = api;
         _config = config.Realm;
@@ -66,7 +66,7 @@ public sealed class SessionGate
         }
         catch (FormatException e)
         {
-            _log.Error("Realm schedule in ModConfig/{0} is invalid, so it is NOT enforced: {1}", CivSimConfig.FileName, e.Message);
+            _log.Error("Realm schedule in ModConfig/{0} is invalid, so it is NOT enforced: {1}", RealmkeeperConfig.FileName, e.Message);
         }
     }
 
@@ -154,7 +154,7 @@ public sealed class SessionGate
         $"You are exiled for {RealmSchedule.FormatDuration(_schedule!.Exile!.Value)} of play. " +
         (until is { } end ? $"You may return {When(end)}." : "You may not return before the realm ends.");
 
-    /// <summary>Ends a player's exile early, by their name. For /civsim pardon.</summary>
+    /// <summary>Ends a player's exile early, by their name. For /realmkeeper pardon.</summary>
     public string Pardon(string name)
     {
         var data = _api.PlayerData.GetPlayerDataByLastKnownName(name);
@@ -164,7 +164,7 @@ public sealed class SessionGate
             : $"{data.LastKnownPlayername} isn't in exile.";
     }
 
-    /// <summary>Who is in exile and until when. For /civsim exiles.</summary>
+    /// <summary>Who is in exile and until when. For /realmkeeper exiles.</summary>
     public string ExilesText()
     {
         if (_schedule?.Exile is not { } exile) return "Exile is off (no ExileDuration in the realm config).";

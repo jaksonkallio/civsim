@@ -1,9 +1,9 @@
-using CivSim.Sessions;
+using Realmkeeper.Sessions;
 using Xunit;
 
-namespace CivSim.Tests;
+namespace Realmkeeper.Tests;
 
-/// <summary>Builders for schedule configs, as they'd be written in civsim.json.</summary>
+/// <summary>Builders for schedule configs, as they'd be written in realmkeeper.json.</summary>
 internal static class Schedules
 {
     public static SessionScheduleConfig Weekly(string days, string at, string duration) =>

@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
 )
 
 type Store struct {

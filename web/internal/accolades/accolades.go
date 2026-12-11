@@ -8,9 +8,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/humanize"
+	"github.com/jaksonkallio/realmkeeper/web/internal/humanize"
 
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 // Format says how an accolade's value reads.

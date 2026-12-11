@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace CivSim.Factions;
+namespace Realmkeeper.Factions;
 
 /// <summary>
 /// The colours and crests players may choose for their factions, loaded from heraldry.json. The
@@ -36,7 +36,7 @@ public sealed class Heraldry
 
     public static Heraldry Load()
     {
-        using var stream = typeof(Heraldry).Assembly.GetManifestResourceStream("CivSim.heraldry.json")
+        using var stream = typeof(Heraldry).Assembly.GetManifestResourceStream("Realmkeeper.heraldry.json")
             ?? throw new InvalidOperationException("heraldry.json is missing from the mod assembly");
         var doc = JsonSerializer.Deserialize<Doc>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
             ?? throw new InvalidOperationException("heraldry.json is empty");

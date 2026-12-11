@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/chronicle"
-	"github.com/jaksonkallio/civsim/web/internal/store"
+	"github.com/jaksonkallio/realmkeeper/web/internal/chronicle"
+	"github.com/jaksonkallio/realmkeeper/web/internal/store"
 )
 
 const (
@@ -205,11 +205,11 @@ func (s *Sender) post(ctx context.Context, h Hook, body []byte) (wait time.Durat
 		return 0, false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "civsim-chronicle-webhook")
+	req.Header.Set("User-Agent", "realmkeeper-chronicle-webhook")
 	if h.Format == FormatJSON && h.Secret != "" {
 		ts := strconv.FormatInt(s.now().Unix(), 10)
-		req.Header.Set("X-Civsim-Timestamp", ts)
-		req.Header.Set("X-Civsim-Signature", "sha256="+signature(h.Secret, ts, body))
+		req.Header.Set("X-Realmkeeper-Timestamp", ts)
+		req.Header.Set("X-Realmkeeper-Signature", "sha256="+signature(h.Secret, ts, body))
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -230,7 +230,7 @@ func (s *Sender) post(ctx context.Context, h Hook, body []byte) (wait time.Durat
 }
 
 // signature is how a JSON webhook proves a payload is ours: the hex HMAC-SHA256, keyed by the
-// webhook's secret, of the X-Civsim-Timestamp header, a ".", and the body.
+// webhook's secret, of the X-Realmkeeper-Timestamp header, a ".", and the body.
 func signature(secret, timestamp string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(timestamp + "."))

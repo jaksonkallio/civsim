@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Vintagestory.API.Server;
 
-namespace CivSim.Factions;
+namespace Realmkeeper.Factions;
 
 /// <summary>A faction's chosen heraldry. Values are heraldry.json names (and free text for Motto).</summary>
 public sealed class FactionStyle
@@ -21,7 +21,7 @@ public sealed class FactionStyle
 /// </summary>
 public sealed class FactionStyleStore
 {
-    private const string SaveKey = "civsim:factions";
+    private const string SaveKey = "realmkeeper:factions";
 
     private sealed class Data
     {
@@ -47,7 +47,7 @@ public sealed class FactionStyleStore
         }
         catch (JsonException e)
         {
-            _api.Logger.Error("[civsim] Faction heraldry in the save is unreadable; starting fresh: {0}", e.Message);
+            _api.Logger.Error("[realmkeeper] Faction heraldry in the save is unreadable; starting fresh: {0}", e.Message);
             _data = new Data();
         }
     }

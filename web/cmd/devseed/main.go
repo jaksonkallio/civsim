@@ -27,7 +27,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
 )
 
 type faction struct {
@@ -171,7 +171,7 @@ func main() {
 	flag.StringVar(&cfg.url, "url", "http://127.0.0.1:8080/api/v1/events", "ingest endpoint")
 	flag.StringVar(&cfg.world, "world", "", "world_id to seed into (required)")
 	flag.StringVar(&cfg.server, "server", "", "that world's server_id (required; batches update it)")
-	flag.StringVar(&cfg.apiKey, "api-key", os.Getenv("CIVSIM_API_KEY"), "bearer token, if the backend requires one")
+	flag.StringVar(&cfg.apiKey, "api-key", os.Getenv("REALMKEEPER_API_KEY"), "bearer token, if the backend requires one")
 	flag.IntVar(&cfg.days, "days", 21, "days of history to generate")
 	flag.IntVar(&cfg.ago, "ago", 0, "end the history this many days ago, for a realm that's over")
 	flag.Uint64Var(&cfg.seed, "seed", 1, "random seed")

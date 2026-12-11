@@ -1,27 +1,27 @@
-# Civilization Simulator's stats site and its database. See "Setting up the site" in the README.
+# Realmkeeper's stats site and its database. See "Setting up the site" in the README.
 #
 #   docker compose up -d        start (and restart after editing this file)
 #   docker compose pull         fetch a newer version, then `up -d` again
-#   docker compose logs civsim  see what the site is doing
+#   docker compose logs realmkeeper  see what the site is doing
 
 services:
-  civsim:
-    image: ghcr.io/jaksonkallio/civsim-web:latest
+  realmkeeper:
+    image: ghcr.io/jaksonkallio/realmkeeper-web:latest
     restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
       # A secret the game server's mod must send. Change it, and put the same value in the mod's
       # "ApiKey" setting. It stops anyone else from sending made-up stats to your site.
-      CIVSIM_API_KEY: change-me-to-something-long-and-random
+      REALMKEEPER_API_KEY: change-me-to-something-long-and-random
       # The time zone the site shows times in.
       TZ: America/Chicago
-      # Where people reach the site, e.g. https://civsim.example.com. Only needed for links in
+      # Where people reach the site, e.g. https://realmkeeper.example.com. Only needed for links in
       # Discord messages (see the README); leave it out otherwise.
-      # CIVSIM_PUBLIC_URL: https://civsim.example.com
+      # REALMKEEPER_PUBLIC_URL: https://realmkeeper.example.com
       # The database below. Only reachable from inside this file's network, so its password can
       # stay as it is.
-      DATABASE_URL: postgres://civsim:civsim@db:5432/civsim?sslmode=disable
+      DATABASE_URL: postgres://realmkeeper:realmkeeper@db:5432/realmkeeper?sslmode=disable
     depends_on:
       db:
         condition: service_healthy
@@ -30,17 +30,17 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: civsim
-      POSTGRES_PASSWORD: civsim
-      POSTGRES_DB: civsim
+      POSTGRES_USER: realmkeeper
+      POSTGRES_PASSWORD: realmkeeper
+      POSTGRES_DB: realmkeeper
     volumes:
       # All the stats live here, and survive restarts and upgrades. Back this up.
-      - civsim-db:/var/lib/postgresql/data
+      - realmkeeper-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U civsim -d civsim"]
+      test: ["CMD-SHELL", "pg_isready -U realmkeeper -d realmkeeper"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
-  civsim-db:
+  realmkeeper-db:

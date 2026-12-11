@@ -14,27 +14,27 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
-	"github.com/jaksonkallio/civsim/web/internal/ingest"
+	"github.com/jaksonkallio/realmkeeper/web/internal/ingest"
 )
 
-// Integration tests run against a real Postgres when CIVSIM_TEST_DATABASE_URL is set, e.g.
+// Integration tests run against a real Postgres when REALMKEEPER_TEST_DATABASE_URL is set, e.g.
 //
-//	CIVSIM_TEST_DATABASE_URL='postgres:///localdev?host=/run/postgresql&user=localdev' go test ./...
+//	REALMKEEPER_TEST_DATABASE_URL='postgres:///localdev?host=/run/postgresql&user=localdev' go test ./...
 //
 // Each test gets its own schema, dropped afterwards, so they never touch existing data.
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
-	base := os.Getenv("CIVSIM_TEST_DATABASE_URL")
+	base := os.Getenv("REALMKEEPER_TEST_DATABASE_URL")
 	if base == "" {
 		// In CI (GitHub sets CI) a missing database is a broken setup, not a reason to skip.
 		if os.Getenv("CI") != "" {
-			t.Fatal("CIVSIM_TEST_DATABASE_URL must be set in CI")
+			t.Fatal("REALMKEEPER_TEST_DATABASE_URL must be set in CI")
 		}
-		t.Skip("CIVSIM_TEST_DATABASE_URL not set")
+		t.Skip("REALMKEEPER_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
 
-	schema := fmt.Sprintf("civsim_test_%d", time.Now().UnixNano())
+	schema := fmt.Sprintf("realmkeeper_test_%d", time.Now().UnixNano())
 	admin, err := pgx.Connect(ctx, base)
 	if err != nil {
 		t.Fatal(err)
