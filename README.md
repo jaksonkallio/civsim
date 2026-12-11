@@ -141,49 +141,63 @@ You need a Vintage Story **1.22.7 or newer** dedicated server.
 
 1. Download the newest `civsim_<version>.zip` from this repository's [Releases](https://github.com/jaksonkallio/civsim/releases), under the latest `mod-v…` release.
 2. Put the zip, as it is, in your server's `Mods` folder.
-3. Start the server once. The mod creates its config file, `ModConfig/civsim.json`, in the server's data folder, and runs in "dry-run" mode: it only writes to the server log until you tell it where the site is.
-4. Stop the server, edit `ModConfig/civsim.json`, and start it again:
+3. Start the server once. The mod creates its settings file, `ModConfig/civsim.json`, in the server's data folder, and runs in "dry-run" mode: it only writes to the server log until you tell it where the site is.
+4. Stop the server, edit `ModConfig/civsim.json` (see [Mod settings](#mod-settings) below), and start it again.
+
+To check it's working, type `/civsim status` in the server console: it shows how many reports have been sent. The site's front page should then show your world.
+
+### Mod settings
+
+All of the mod's settings live in `ModConfig/civsim.json`. Here's a full example: a server for the month of December, open on Monday and Tuesday evenings and Saturday afternoons, where dying costs an hour of play. Only `Endpoint`, `ApiKey` and `ServerId` are needed to get started; everything else can stay at its default.
 
 ```json
 {
   "Endpoint": "http://localhost:8080/api/v1/events",
   "ApiKey": "the same secret as CIVSIM_API_KEY on the site",
-  "ServerId": "my-server"
-}
-```
-
-- `Endpoint` is the site's address with `/api/v1/events` on the end. Use `localhost` if the site runs on the same machine as the game server, or the site machine's IP address if not, e.g. `http://192.168.1.20:8080/api/v1/events`.
-- `ApiKey` must match the site's `CIVSIM_API_KEY` exactly.
-- `ServerId` is any name for your server. It ties your worlds together, so the stats of a world you reset stay listed as an older realm of the same server.
-
-Leave the other settings the file contains at their defaults for now. To check it's working, type `/civsim status` in the server console: it shows how many reports have been sent. The site's front page should then show your world.
-
-### Sessions and exile
-
-The mod can also keep the server to a play schedule and exile players who die, all set in the same file under `"Realm"`. For example, a December server open on Monday and Tuesday evenings and Saturday afternoons, where dying costs an hour of play:
-
-```json
-"Realm": {
-  "Name": "December 2026",
-  "TimeZone": "America/Chicago",
-  "Start": "2026-12-01",
-  "End": "2027-01-01",
-  "Schedules": [
-    { "DaysOfWeek": ["MON", "TUE"], "At": "19:00", "Duration": "4h" },
-    { "DaysOfWeek": ["SAT"], "At": "15:00", "Duration": "8h" }
-  ],
-  "ExileDuration": "1h"
+  "ServerId": "my-server",
+  "FlushIntervalSeconds": 5,
+  "MaxBatchSize": 500,
+  "MaxQueueSize": 50000,
+  "RequestTimeoutSeconds": 10,
+  "PlayerSnapshotIntervalSeconds": 5,
+  "IncludeChatContent": false,
+  "LogPayloads": false,
+  "DisabledEvents": [],
+  "Realm": {
+    "Name": "December 2026",
+    "TimeZone": "America/Chicago",
+    "Start": "2026-12-01",
+    "End": "2027-01-01",
+    "Schedules": [
+      { "DaysOfWeek": ["MON", "TUE"], "At": "19:00", "Duration": "4h" },
+      { "DaysOfWeek": ["SAT"], "At": "15:00", "Duration": "8h" }
+    ],
+    "WarnMinutesBefore": [60, 15, 5, 1],
+    "ExileDuration": "1h"
+  }
 }
 ```
 
 | Setting | What it does |
 |---|---|
-| `Name` | The realm's name, shown on the site instead of the world's name. |
-| `TimeZone` | The time zone the schedule is written in, e.g. `America/Chicago`. |
-| `Start`, `End` | No sessions before `Start` or after `End`. Both are optional. `End` isn't included: `2027-01-01` means the realm runs through December 31. |
-| `Schedules` | When sessions run. Each has days (`DaysOfWeek` like `"MON"`, and/or `DaysOfMonth` like `29`), a start time `At` in 24-hour time, and a `Duration` like `"4h"` or `"90m"`. With no schedules, the server is always open. |
-| `ExileDuration` | How long a player who dies must stay away, counting only time the server is open, so an exile can't be skipped by waiting for the next session. Empty means no exile. |
-| `WarnMinutesBefore` | When to warn players before a session ends. Default: 60, 15, 5 and 1 minutes. |
+| `Endpoint` | The site's address with `/api/v1/events` on the end. Use `localhost` if the site runs on the same machine as the game server, or the site machine's IP address if not, e.g. `http://192.168.1.20:8080/api/v1/events`. Empty means dry-run: nothing is sent. |
+| `ApiKey` | Must match the site's `CIVSIM_API_KEY` exactly. |
+| `ServerId` | Any name for your server. It ties your worlds together, so the stats of a world you reset stay listed as an older realm of the same server. |
+| `FlushIntervalSeconds` | How often, in seconds, the mod sends what it has recorded. Default: 5. |
+| `MaxBatchSize` | The most reports sent at once. Default: 500. |
+| `MaxQueueSize` | How many reports to hold while the site can't be reached. Past this, the oldest are dropped. Default: 50000. |
+| `RequestTimeoutSeconds` | How long to wait for the site to answer. Default: 10. |
+| `PlayerSnapshotIntervalSeconds` | How often, in seconds, to report where online players are and their health and hunger, for the live map and vitals. `0` turns it off. Default: 5. |
+| `IncludeChatContent` | Send what players say in chat, not just how much they say. Default: `false`. |
+| `LogPayloads` | Write every report to the server log, for debugging. Default: `false`. |
+| `DisabledEvents` | Kinds of report not to send, e.g. `["chat_message"]`. |
+| `Realm` | The realm's name, when it's open, and exile. Leave it out and the server is always open, with no exile. |
+| `Realm.Name` | The realm's name, shown on the site instead of the world's name. |
+| `Realm.TimeZone` | The time zone the schedule is written in, e.g. `America/Chicago`. Default: `UTC`. |
+| `Realm.Start`, `Realm.End` | No sessions before `Start` or after `End`. Both are optional. `End` isn't included: `2027-01-01` means the realm runs through December 31. |
+| `Realm.Schedules` | When sessions run. Each has days (`DaysOfWeek` like `"MON"`, and/or `DaysOfMonth` like `29`), a start time `At` in 24-hour time, and a `Duration` like `"4h"` or `"90m"`. With no schedules, the server is always open. |
+| `Realm.WarnMinutesBefore` | When to warn players before a session ends, in minutes. Default: 60, 15, 5 and 1. |
+| `Realm.ExileDuration` | How long a player who dies must stay away, counting only time the server is open, so an exile can't be skipped by waiting for the next session. Empty means no exile. |
 
 Outside a session, players who try to join are told when the next one starts, and anyone online is sent away when it ends. Admins can always join, and aren't exiled. In game, anyone can type `/realm` to see the schedule. Admins can use `/civsim exiles` and `/civsim pardon <player>`.
 
