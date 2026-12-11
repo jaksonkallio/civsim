@@ -162,13 +162,14 @@ func (s *Site) Register(e *echo.Echo) {
 // layout is what every page passes to the layout template.
 type layout struct {
 	Title  string
-	World  *store.World  // the selected world, if any
-	Worlds []store.World // for the world switcher
+	World  *store.World // the selected world, if any
 	Crumbs []crumb
 	// Section highlights a tab in the world navigation: "players", "accolades", "map", "chronicle" or "sessions".
 	Section string
 	// Realm is where the realm stands in its schedule; nil when it has none.
 	Realm *realmStatus
+	// Online is how many adventurers are in the realm now, for the Adventurers tab.
+	Online int
 }
 
 type crumb struct {
@@ -189,7 +190,7 @@ func (s *Site) worldsPage(c *echo.Context) error {
 	if err != nil {
 		return s.serverError(c, err)
 	}
-	d := worldsData{layout: layout{Title: "Realms", Worlds: worlds}}
+	d := worldsData{layout: layout{Title: "Realms"}}
 	if len(worlds) > 0 {
 		d.Latest, d.Older = &worlds[0], worlds[1:]
 	}
@@ -244,7 +245,7 @@ func (s *Site) loadPlayersLive(ctx context.Context, world store.World) (playersL
 
 func (s *Site) playersPage(c *echo.Context) error {
 	ctx := c.Request().Context()
-	world, worlds, err := s.loadWorld(ctx, c.Param("worldID"))
+	world, err := s.loadWorld(ctx, c.Param("worldID"))
 	if err != nil {
 		return s.worldError(c, err)
 	}
@@ -254,7 +255,7 @@ func (s *Site) playersPage(c *echo.Context) error {
 	}
 	d := playersData{
 		layout: layout{
-			Title: "Adventurers of " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID),
+			Title: "Adventurers of " + world.DisplayName(), World: &world, Realm: s.realmStatus(ctx, world.WorldID), Online: s.onlineCount(ctx, world.WorldID),
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Adventurers", ""}}, Section: "players",
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "players"),
@@ -315,7 +316,7 @@ type rangeLink struct {
 
 func (s *Site) playerPage(c *echo.Context) error {
 	ctx := c.Request().Context()
-	world, worlds, err := s.loadWorld(ctx, c.Param("worldID"))
+	world, err := s.loadWorld(ctx, c.Param("worldID"))
 	if err != nil {
 		return s.worldError(c, err)
 	}
@@ -337,7 +338,7 @@ func (s *Site) playerPage(c *echo.Context) error {
 	view := pl.Player
 	d := playerData{
 		layout: layout{
-			Title: p.Name + " · " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID),
+			Title: p.Name + " · " + world.DisplayName(), World: &world, Realm: s.realmStatus(ctx, world.WorldID), Online: s.onlineCount(ctx, world.WorldID),
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Adventurers", worldURL(world.WorldID)}, {p.Name, ""}}, Section: "players",
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "players", p.Name),
@@ -396,7 +397,7 @@ func (s *Site) playersStream(c *echo.Context) error {
 	if err != nil {
 		return s.worldError(c, err)
 	}
-	return s.stream(c, world.WorldID, func(ch live.Change) bool { return !ch.Chronicle }, func(ctx context.Context) (string, error) {
+	return s.stream(c, world, "players", func(ch live.Change) bool { return !ch.Chronicle }, func(ctx context.Context) (string, error) {
 		l, err := s.loadPlayersLive(ctx, world)
 		if err != nil {
 			return "", err
@@ -419,7 +420,7 @@ func (s *Site) playerStream(c *echo.Context) error {
 		return err
 	}
 	uid := p.UID
-	return s.stream(c, world.WorldID, func(ch live.Change) bool { return ch.Has(uid) }, func(ctx context.Context) (string, error) {
+	return s.stream(c, world, "players", func(ch live.Change) bool { return ch.Has(uid) }, func(ctx context.Context) (string, error) {
 		p, err := s.store.PlayerSummaryByName(ctx, world.WorldID, p.Name)
 		if err != nil {
 			return "", err
@@ -434,7 +435,10 @@ func (s *Site) playerStream(c *echo.Context) error {
 
 // stream holds an SSE connection open, sending a freshly rendered fragment when a relevant change
 // arrives (throttled) and on a refresh timer. Datastar morphs the fragment into the page by id.
-func (s *Site) stream(c *echo.Context, worldID string, relevant func(live.Change) bool, render func(context.Context) (string, error)) error {
+// Each update also carries the realm's tabs, so the counts in them (adventurers online, time left
+// in the session) stay current; section is the page's tab.
+func (s *Site) stream(c *echo.Context, world store.World, section string, relevant func(live.Change) bool, render func(context.Context) (string, error)) error {
+	worldID := world.WorldID
 	sub := s.hub.Subscribe(worldID)
 	defer sub.Close()
 
@@ -442,6 +446,13 @@ func (s *Site) stream(c *echo.Context, worldID string, relevant func(live.Change
 	ctx := sse.Context()
 	send := func() bool {
 		html, err := render(ctx)
+		if err == nil {
+			var nav string
+			nav, err = s.renderString("players.html", "world-nav", layout{
+				World: &world, Section: section, Realm: s.realmStatus(ctx, worldID), Online: s.onlineCount(ctx, worldID),
+			})
+			html += nav
+		}
 		if err != nil {
 			if ctx.Err() == nil {
 				s.log.Error("rendering live fragment", "world_id", worldID, "err", err)
@@ -484,16 +495,8 @@ func (s *Site) stream(c *echo.Context, worldID string, relevant func(live.Change
 
 // --- Helpers -------------------------------------------------------------------------------
 
-func (s *Site) loadWorld(ctx context.Context, worldID string) (store.World, []store.World, error) {
-	world, err := s.store.GetWorld(ctx, worldID)
-	if err != nil {
-		return store.World{}, nil, err
-	}
-	worlds, err := s.store.ListWorlds(ctx)
-	if err != nil {
-		return store.World{}, nil, err
-	}
-	return world, worlds, nil
+func (s *Site) loadWorld(ctx context.Context, worldID string) (store.World, error) {
+	return s.store.GetWorld(ctx, worldID)
 }
 
 func (s *Site) worldError(c *echo.Context, err error) error {

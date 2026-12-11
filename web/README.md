@@ -69,12 +69,12 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 | Page | Path |
 |---|---|
 | Realm selector (newest world first) | `/` |
-| Adventurers in a world by faction, live: one box per faction (1 to 3 per row by width), leader first, then officers, then members, with players in no faction under Wanderers | `/worlds/:worldID/players` |
+| Adventurers in a world by faction, live: one box per faction (1 to 3 per row by width), leader first, then officers, then members, with players in no faction under Wanderers. The tab counts the adventurers online ("Adventurers 3"); every page's live stream keeps the tabs current. While the realm is closed, a banner at the top says when it next opens. | `/worlds/:worldID/players` |
 | One adventurer: stats, live vitals, vitals charts (1h/6h/24h), days-played heatmap, top blocks and creatures, deaths | `/worlds/:worldID/players/:username` |
 | Accolades, live: each title's current champion and runner-up | `/worlds/:worldID/accolades` |
 | Map, live: online overworld players as named dots in their faction's colour, on a view that fits them all at one scale (north up) and refits as they move | `/worlds/:worldID/map` |
 | Chronicle, live: the realm's history, newest first, a day at a time (60 entries a page, with older pages behind it) | `/worlds/:worldID/chronicle` |
-| Sessions: whether the realm is open now, and its coming and past sessions, as the mod's `Realm` config schedules them. The tab and a status pill ("Open · until 11:00 PM CST") appear on every page of a realm that keeps a schedule. Times are in the realm's own time zone. | `/worlds/:worldID/sessions` |
+| Sessions: whether the realm is open now, and its coming and past sessions, as the mod's `Realm` config schedules them. The tab appears on every page of a realm that keeps a schedule, with how long the running session has left ("Sessions 2h"). Times are in the realm's own time zone. | `/worlds/:worldID/sessions` |
 
 **Live updates.** Each page opens one stream (`/worlds/:worldID/live/players[/:username]`) with `data-init="@get(...)"`. When a batch is stored, the ingest handler tells an in-process hub (`internal/live`) which players changed. Each open stream then re-renders its live fragment from Postgres, and Datastar morphs it in by element id. A stream renders at most once a second, plus every 10s regardless, so a player who stops sending snapshots drops offline without any other activity.
 

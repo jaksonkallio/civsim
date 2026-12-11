@@ -1,17 +1,5 @@
 {{/* Fragments shared by several pages. */}}
 
-{{define "world-switcher"}}
-<details class="switcher">
-  <summary><span class="switcher-label">Realm</span> {{.World.DisplayName}}</summary>
-  <ul>
-    {{range .Worlds}}
-    <li><a href="{{worldURL .WorldID}}"{{if eq .WorldID $.World.WorldID}} aria-current="true"{{end}}>{{.DisplayName}}<span>{{date .FirstSeenAt}}</span></a></li>
-    {{end}}
-    <li class="all"><a href="/">All realms</a></li>
-  </ul>
-</details>
-{{end}}
-
 {{/* A faction's shield: the crest (the charge) in the secondary colour on a field of the primary.
      With colours but no crest, the shield is parted diagonally in the two. Takes a heraldryView. */}}
 {{define "shield"}}{{if .HasShield}}<span class="shield{{if not .Glyph}} parted{{end}}"{{with .Style}} style="{{.}}"{{end}} aria-hidden="true">{{.Glyph}}</span>{{end}}{{end}}

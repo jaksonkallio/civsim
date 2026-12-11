@@ -55,13 +55,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3, .brand, .badge, .tile .label, figcaption, th[scope="col"] {
+h1, h2, h3, .badge, .tile .label, figcaption, th[scope="col"] {
   font-family: "Cinzel", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   letter-spacing: 0.02em;
 }
 
 h1 { font-size: 2rem; font-weight: 700; margin: 0.25rem 0; line-height: 1.2; }
 h1 small { font-size: 0.6em; font-weight: 500; color: var(--ink-soft); }
+/* A page's own heading (not one inside a header, like a player's name) gets room before the content. */
+main > h1 { margin-bottom: 1rem; }
 h2 { font-size: 1.15rem; font-weight: 700; margin: 0 0 0.75rem; }
 h3 { font-size: 1.05rem; margin: 0 0 0.25rem; }
 
@@ -76,21 +78,6 @@ a:hover { text-decoration-thickness: 2px; }
 
 /* --- Frame ------------------------------------------------------------------------------- */
 
-.masthead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  padding: 0.85rem max(16px, calc((100% - 1100px) / 2));
-  border-bottom: 1px solid var(--rule-strong);
-  box-shadow: 0 3px 0 -2px var(--rule-strong);
-  margin-bottom: 4px;
-}
-
-.brand { color: var(--ink); text-decoration: none; font-weight: 700; font-size: 1.1rem; }
-.sigil { color: var(--gold); }
-
 main { max-width: 1100px; margin: 0 auto; padding: 1.25rem 16px 2rem; }
 
 .crumbs { font-size: 0.9rem; color: var(--ink-soft); margin-bottom: 0.75rem; }
@@ -102,46 +89,6 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.25rem 16px 2rem; }
 .colophon p { margin: 0.2rem 0; }
 .colophon a { color: inherit; }
 .colophon .about { max-width: 38rem; margin: 0 auto 0.5rem; font-size: 0.85rem; color: var(--ink); }
-
-/* World switcher: a plain <details> dropdown, no script. */
-.switcher { position: relative; }
-.switcher summary {
-  cursor: pointer;
-  list-style: none;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid var(--rule-strong);
-  border-radius: 4px;
-  background: var(--surface);
-  font-size: 0.9rem;
-}
-.switcher summary::-webkit-details-marker { display: none; }
-.switcher summary::after { content: " ▾"; color: var(--ink-soft); }
-.switcher-label { color: var(--ink-soft); margin-right: 0.25rem; }
-.switcher ul {
-  position: absolute;
-  right: 0;
-  z-index: 10;
-  min-width: 260px;
-  margin: 0.35rem 0 0;
-  padding: 0.35rem;
-  list-style: none;
-  background: var(--surface);
-  border: 1px solid var(--rule-strong);
-  border-radius: 4px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
-}
-.switcher li a {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.4rem 0.5rem;
-  border-radius: 3px;
-  color: var(--ink);
-  text-decoration: none;
-}
-.switcher li a:hover, .switcher li a[aria-current] { background: var(--bg); }
-.switcher li a span { color: var(--ink-soft); font-size: 0.85rem; }
-.switcher li.all { border-top: 1px solid var(--rule); margin-top: 0.25rem; padding-top: 0.25rem; }
 
 /* --- Panels ------------------------------------------------------------------------------ */
 
@@ -190,7 +137,9 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.25rem 16px 2rem; }
 .status.online { color: var(--online); font-weight: 600; }
 .status.online .dot { background: var(--online); box-shadow: 0 0 0 3px color-mix(in srgb, var(--online) 25%, transparent); }
 
-.summary { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; margin: 0 0 0.75rem; }
+
+/* Under the Adventurers list: how many have played here, and how many are on now. */
+.realm-count { text-align: center; margin: 1.5rem 0 0; }
 
 /* --- Factions ---------------------------------------------------------------------------- */
 
@@ -209,10 +158,12 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.25rem 16px 2rem; }
 }
 @media (min-width: 640px) { .faction { flex-basis: calc((100% - 1rem) / 2); } }
 @media (min-width: 960px) { .faction { flex-basis: calc((100% - 2rem) / 3); } }
-.faction-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
-.faction-head h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
-.faction-head .online-count { color: var(--online); font-weight: 600; }
-.faction-head > .muted { white-space: nowrap; }
+/* The shield centred on the name, which may wrap onto a second line. */
+.faction-head h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; display: flex; align-items: center; }
+.faction-head h2 .shield { flex: none; }
+/* How many members, and how many are online, under the list. */
+.faction-foot { margin: 0.5rem 0 0; text-align: center; }
+.faction-foot .online-count { color: var(--online); font-weight: 600; }
 
 .members { list-style: none; margin: 0.5rem 0 0; padding: 0; }
 .member {
@@ -393,6 +344,8 @@ figcaption { font-size: 0.8rem; font-weight: 700; color: var(--ink-soft); margin
 }
 h2 .shield { font-size: 1em; }
 .shield.parted { background: linear-gradient(135deg, var(--faction-field) 50%, var(--faction-charge) 50%); }
+/* An inline-block with no text sits on its bottom edge rather than on a text baseline, a little higher than a shield with a crest. An invisible character gives it the same baseline. */
+.shield.parted::before { content: "\200B"; }
 
 .motto {
   margin: 0.15rem 0 0;
@@ -595,23 +548,8 @@ a.accolade { cursor: pointer; }
 
 /* --- Sessions ---------------------------------------------------------------------------- */
 
-/* Where the realm stands in its schedule, at the end of the world's tabs. */
-.world-nav a.realm-pill {
-  margin-left: auto;
-  display: inline-flex; align-items: center; gap: 0.4rem;
-  font: 600 0.8rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  letter-spacing: 0;
-  color: var(--ink-soft);
-  border-bottom-color: transparent;
-}
-.realm-pill .dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--rule-strong); flex: none; }
-.realm-pill.open { color: var(--online); }
-.realm-pill.open .dot { background: var(--online); box-shadow: 0 0 0 3px color-mix(in srgb, var(--online) 25%, transparent); }
-.realm-pill.not-started .dot { background: var(--gold); }
-.realm-pill-detail { font-weight: 400; color: var(--ink-soft); }
-@media (max-width: 600px) {
-  .realm-pill-detail { display: none; }
-}
+/* A green note in a world tab: adventurers online ("Adventurers 3"), time left in the session ("Sessions 2h"). */
+.tab-note { color: var(--online); font: 600 0.8rem/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: 0; margin-left: 0.2rem; }
 
 .realm-now { display: flex; align-items: center; gap: 1rem; }
 .realm-now h2 { font-size: 1.5rem; margin: 0; }
@@ -632,3 +570,13 @@ a.accolade { cursor: pointer; }
 .sessions li:last-child { border-bottom: 0; }
 .sessions .session-day { font-weight: 600; min-width: 6.5rem; }
 .sessions li.now .session-day { color: var(--online); }
+
+/* At the top of the Adventurers page while the realm is closed. */
+.realm-banner {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.75rem;
+  margin: 0 0 1rem; padding: 0.6rem 1rem;
+  background: var(--surface); border: 1px solid var(--rule-strong); border-left: 3px solid var(--gold); border-radius: 4px;
+}
+.realm-banner p { margin: 0; flex: 1 1 16rem; }
+.realm-banner-icon { color: var(--gold); font-size: 1.2rem; display: grid; }
+.realm-banner a { font-weight: 600; white-space: nowrap; }

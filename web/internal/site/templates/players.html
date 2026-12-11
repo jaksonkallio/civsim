@@ -1,6 +1,13 @@
 {{define "content"}}
+{{/* Between sessions, say when the realm next opens: the first thing a visitor wants to know then. */}}
+{{with .Realm}}{{if ne .Phase "open"}}
+<div class="realm-banner" role="status">
+  <span class="realm-banner-icon" aria-hidden="true">{{template "icon" "hourglass"}}</span>
+  <p><strong>{{.Headline}}</strong>{{with .Detail}} · {{.}}{{end}}{{with .Relative}} <span class="muted">· {{.}}</span>{{end}}</p>
+  <a href="{{sessionsURL $.World.WorldID}}">See sessions →</a>
+</div>
+{{end}}{{end}}
 <h1>Adventurers <small>of {{.World.DisplayName}}</small></h1>
-<p class="lede">Founded {{date .World.FirstSeenAt}}{{if .World.GameVersion}} · Vintage Story {{.World.GameVersion}}{{end}}</p>
 
 {{/* Opens the live stream; the server patches #players-live as the realm changes. */}}
 <div data-init="@get('{{.LiveURL}}', {retry: 'always', retryMaxCount: 1000})"></div>
@@ -9,18 +16,12 @@
 
 {{define "players-live"}}
 <section id="players-live">
-  <p class="summary">
-    {{if .Online}}<span class="status online"><span class="dot" aria-hidden="true"></span>{{.Online}} online</span>
-    {{else}}<span class="status"><span class="dot" aria-hidden="true"></span>None online</span>{{end}}
-    <span class="muted">· {{.Total}} adventurer{{if ne .Total 1}}s{{end}} in all</span>
-  </p>
   {{if .Factions}}
   <div class="factions">
     {{range .Factions}}
     <section id="{{.Anchor}}" class="faction{{if .Heraldry.Field}} styled{{end}}"{{with .Heraldry.Style}} style="{{.}}"{{end}}>
       <header class="faction-head">
         <h2>{{template "shield" .Heraldry}}{{.Name}}</h2>
-        <span class="muted small">{{if .Online}}<span class="online-count">{{.Online}}</span> of {{end}}{{len .Members}}{{if .Online}} online{{else}} member{{if ne (len .Members) 1}}s{{end}}{{end}}</span>
       </header>
       {{with .Heraldry.Motto}}<p class="motto">“{{.}}”</p>{{end}}
       <ul class="members">
@@ -34,6 +35,7 @@
         </li>
         {{end}}
       </ul>
+      <p class="faction-foot muted small">{{if .Online}}<span class="online-count">{{.Online}}</span> of {{end}}{{len .Members}}{{if .Online}} online{{else}} member{{if ne (len .Members) 1}}s{{end}}{{end}}</p>
     </section>
     {{end}}
   </div>
@@ -60,7 +62,9 @@
   </section>
   {{end}}{{end}}
 
-  {{if not .Total}}
+  {{if .Total}}
+  <p class="realm-count muted small">{{.Total}} adventurer{{if ne .Total 1}}s{{end}} for this realm, {{if .Online}}{{.Online}}{{else}}none{{end}} online now</p>
+  {{else}}
   <p class="empty">No adventurers have set foot in this realm yet.</p>
   {{end}}
 </section>

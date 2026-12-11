@@ -42,7 +42,7 @@ public class RealmConfig
         ExileDuration ??= "";
         Schedules ??= new();
         Schedules.RemoveAll(s => s == null);
-        WarnMinutesBefore ??= new() { 15, 5, 1 };
+        WarnMinutesBefore ??= new() { 60, 15, 5, 1 };
         WarnMinutesBefore = WarnMinutesBefore.Where(m => m > 0).Distinct().OrderByDescending(m => m).ToList();
     }
 }

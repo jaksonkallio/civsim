@@ -12,9 +12,8 @@ import (
 )
 
 type mapLive struct {
-	World  store.World
-	Map    realmMap
-	Online int // drawn, i.e. online in the overworld
+	World store.World
+	Map   realmMap
 }
 
 func (s *Site) loadMapLive(ctx context.Context, world store.World) (mapLive, error) {
@@ -34,14 +33,12 @@ func (s *Site) loadMapLive(ctx context.Context, world store.World) (mapLive, err
 
 	now := s.now()
 	var players []mapPlayer
-	offworld := 0
 	for _, p := range summaries {
 		if !isOnline(p, now) || p.LastX == nil || p.LastZ == nil {
 			continue
 		}
 		// Other dimensions have their own coordinates; plotting them would mislead.
 		if p.LastDimension != nil && *p.LastDimension != 0 {
-			offworld++
 			continue
 		}
 		players = append(players, mapPlayer{
@@ -49,7 +46,7 @@ func (s *Site) loadMapLive(ctx context.Context, world store.World) (mapLive, err
 			X: *p.LastX, Z: *p.LastZ, Color: color[p.UID], Trail: trailOf(recent[p.UID], now),
 		})
 	}
-	return mapLive{World: world, Map: buildRealmMap(players, offworld, world.SpawnX, world.SpawnZ), Online: len(players)}, nil
+	return mapLive{World: world, Map: buildRealmMap(players, world.SpawnX, world.SpawnZ)}, nil
 }
 
 type mapData struct {
@@ -60,7 +57,7 @@ type mapData struct {
 
 func (s *Site) mapPage(c *echo.Context) error {
 	ctx := c.Request().Context()
-	world, worlds, err := s.loadWorld(ctx, c.Param("worldID"))
+	world, err := s.loadWorld(ctx, c.Param("worldID"))
 	if err != nil {
 		return s.worldError(c, err)
 	}
@@ -70,7 +67,7 @@ func (s *Site) mapPage(c *echo.Context) error {
 	}
 	return s.render(c, http.StatusOK, "map.html", "layout", mapData{
 		layout: layout{
-			Title: "Map of " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID), Section: "map",
+			Title: "Map of " + world.DisplayName(), World: &world, Realm: s.realmStatus(ctx, world.WorldID), Online: s.onlineCount(ctx, world.WorldID), Section: "map",
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Map", ""}},
 		},
 		LiveURL: streamURL("worlds", world.WorldID, "live", "map"),
@@ -84,7 +81,7 @@ func (s *Site) mapStream(c *echo.Context) error {
 	if err != nil {
 		return s.worldError(c, err)
 	}
-	return s.stream(c, world.WorldID, func(ch live.Change) bool { return !ch.Chronicle }, func(ctx context.Context) (string, error) {
+	return s.stream(c, world, "map", func(ch live.Change) bool { return !ch.Chronicle }, func(ctx context.Context) (string, error) {
 		l, err := s.loadMapLive(ctx, world)
 		if err != nil {
 			return "", err

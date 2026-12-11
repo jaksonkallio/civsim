@@ -255,7 +255,7 @@ func TestPages(t *testing.T) {
 	}{
 		{"/", 200, []string{"Current realm", "January 2027", "Realms of old", "A new world", `/worlds/w-jan/players`, "1 adventurer · Vintage Story 1.22.7 · last stirred"}},
 		{"/worlds/w-jan/players", 200, []string{
-			"1 online", "2 adventurers", `href="/worlds/w-jan/players/Alice"`, `title="Time played: 1h 15m">1h</span>`, "Seen 1h ago",
+			"2 adventurers for this realm, 1 online now", `href="/worlds/w-jan/players/Alice"`, `title="Time played: 1h 15m">1h</span>`, "Seen 1h ago",
 			`style="--faction-field: #9b2d20; --faction-charge: #b8902f"`, `class="faction styled"`, "“Steel before silver”", `class="shield"`, "The Iron Pact</h2>", `class="wanderers"`, `class="wanderer"`, "Sworn to no faction", `title="Faction leader"`, "1</span> of 1 online",
 			`data-init="@get('/worlds/w-jan/live/players', {retry: 'always'`, `id="players-live"`, `class="gauge health"`, "height: 80.0%", `title="Satiety 900 / 1500"`,
 		}},
@@ -491,8 +491,9 @@ func TestAccolades(t *testing.T) {
 	if !strings.Contains(list, `>Ruthless</span>`) {
 		t.Error("list should show Bob's Ruthless badge")
 	}
-	if !strings.Contains(list, `aria-current="page">Adventurers</a>`) {
-		t.Error("players page should mark Adventurers in the world nav")
+	// Alice is online, so the tab counts her.
+	if !strings.Contains(list, `aria-current="page">Adventurers <span class="tab-note" title="1 online now">1</span></a>`) {
+		t.Error("players page should mark Adventurers in the world nav, with 1 online")
 	}
 
 	// A player's own page lists every title they hold.
@@ -517,6 +518,11 @@ func TestAccoladesStream(t *testing.T) {
 	first := <-readEvents(resp)
 	if !strings.Contains(first, `id="accolades-live"`) || !strings.Contains(first, "Builder") {
 		t.Errorf("accolades stream's first event:\n%s", first)
+	}
+	// The tabs ride along, so their counts stay current: Alice is online.
+	if !strings.Contains(first, `id="world-nav"`) || !strings.Contains(first, `aria-current="page">Accolades</a>`) ||
+		!strings.Contains(first, `>Adventurers <span class="tab-note" title="1 online now">1</span>`) {
+		t.Errorf("accolades stream's first event lacks the realm's tabs:\n%s", first)
 	}
 }
 
@@ -576,7 +582,7 @@ func TestFooterCredits(t *testing.T) {
 	for _, path := range []string{"/", "/worlds/w-jan/players", "/worlds/w-jan/players/alice", "/worlds/w-jan/accolades", "/worlds/nope/players"} {
 		body := get(e, path).Body.String()
 		for _, want := range []string{
-			"Civilization Simulator chronicles Vintage Story multiplayer worlds",
+			"Civilization Simulator adds a new interface for Vintage Story multiplayer worlds",
 			"Open source passion project maintained by Jakson Kallio",
 			`href="https://github.com/jaksonkallio/civsim"`,
 			"Icons by Delapouite and Lorc from",
@@ -622,7 +628,7 @@ func TestMapPage(t *testing.T) {
 	body := page.Body.String()
 	for _, want := range []string{
 		`id="map-live"`, `data-init="@get('/worlds/w-jan/live/map'`, `class="realm-map"`,
-		`href="/worlds/w-jan/players/Alice"`, ">Alice</text>", "1 abroad", "1 in another dimension",
+		`href="/worlds/w-jan/players/Alice"`, ">Alice</text>",
 		`fill="#9b2d20"`, // Alice's faction colour (the Iron Pact's gules)
 		`aria-current="page">Map</a>`,
 	} {

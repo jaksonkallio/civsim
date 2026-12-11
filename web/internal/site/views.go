@@ -1,6 +1,7 @@
 package site
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"net/url"
@@ -348,4 +349,21 @@ func (h heraldryView) Style() template.CSS {
 type factionRole struct {
 	store.GroupMember
 	Heraldry heraldryView
+}
+
+// onlineCount is how many adventurers are in the realm now, by isOnline. A failure only loses the
+// count on the Adventurers tab.
+func (s *Site) onlineCount(ctx context.Context, worldID string) int {
+	players, err := s.store.ListPlayerSummaries(ctx, worldID)
+	if err != nil {
+		s.log.Warn("counting adventurers online", "world_id", worldID, "err", err)
+		return 0
+	}
+	now, n := s.now(), 0
+	for _, p := range players {
+		if isOnline(p, now) {
+			n++
+		}
+	}
+	return n
 }

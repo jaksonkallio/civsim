@@ -8,11 +8,6 @@
 
 {{define "map-live"}}
 <section id="map-live">
-  <p class="summary">
-    {{if .Online}}<span class="status online"><span class="dot" aria-hidden="true"></span>{{.Online}} abroad</span>
-    {{else}}<span class="status"><span class="dot" aria-hidden="true"></span>Nobody abroad</span>{{end}}
-    {{with .Map.Offworld}}<span class="muted">· {{.}} in another dimension</span>{{end}}
-  </p>
   <div class="map-frame">
     {{with .Map}}
     <svg class="realm-map" viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="Map of the adventurers online">

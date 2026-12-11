@@ -15,7 +15,7 @@ func TestBuildRealmMapFitsPlayers(t *testing.T) {
 		{UID: "a", Name: "West", X: 1000, Z: 5000},
 		{UID: "b", Name: "East", X: 3000, Z: 5000},
 		{UID: "c", Name: "North", X: 2000, Z: 4500}, // north is -Z
-	}, 0, nil, nil)
+	}, nil, nil)
 	dot := map[string]mapDot{}
 	for _, d := range m.Dots {
 		dot[d.Name] = d
@@ -48,7 +48,7 @@ func TestBuildRealmMapFitsPlayers(t *testing.T) {
 
 func TestBuildRealmMapLonePlayerAndEmpty(t *testing.T) {
 	spawnX, spawnZ := 1000.0, 1000.0
-	m := buildRealmMap([]mapPlayer{{UID: "a", Name: "Solo", X: 1010, Z: 990}}, 2, &spawnX, &spawnZ)
+	m := buildRealmMap([]mapPlayer{{UID: "a", Name: "Solo", X: 1010, Z: 990}}, &spawnX, &spawnZ)
 	d := m.Dots[0]
 	if d.X != mapW/2 || d.Y != mapH/2 {
 		t.Errorf("a lone player should be centred, got (%v, %v)", d.X, d.Y)
@@ -61,10 +61,7 @@ func TestBuildRealmMapLonePlayerAndEmpty(t *testing.T) {
 	if m.Spawn == nil {
 		t.Error("spawn should be marked when in view")
 	}
-	if m.Offworld != 2 {
-		t.Errorf("offworld = %d", m.Offworld)
-	}
-	if e := buildRealmMap(nil, 0, nil, nil); !e.Empty || len(e.Dots) != 0 {
+	if e := buildRealmMap(nil, nil, nil); !e.Empty || len(e.Dots) != 0 {
 		t.Errorf("empty map = %+v", e)
 	}
 }

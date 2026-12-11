@@ -67,7 +67,6 @@ type realmMap struct {
 	Scale                                        scaleBar
 	Spawn                                        *mapDot // the spawn marker, when spawn is known and within view
 	Empty                                        bool
-	Offworld                                     int // online players in other dimensions, not drawn
 }
 
 type scaleBar struct {
@@ -77,8 +76,8 @@ type scaleBar struct {
 
 // buildRealmMap fits players into the map. spawnX/spawnZ, when known, are where the in-game
 // HUD measures from: positions in tooltips are relative to them, and spawn is marked if in view.
-func buildRealmMap(players []mapPlayer, offworld int, spawnX, spawnZ *float64) realmMap {
-	m := realmMap{W: mapW, H: mapH, Offworld: offworld,
+func buildRealmMap(players []mapPlayer, spawnX, spawnZ *float64) realmMap {
+	m := realmMap{W: mapW, H: mapH,
 		FrameW: mapW - 16, FrameH: mapH - 16, CompassX: mapW - 56, ScaleY: mapH - 34, MidX: mapW / 2, MidY: mapH / 2}
 	if len(players) == 0 {
 		m.Empty = true

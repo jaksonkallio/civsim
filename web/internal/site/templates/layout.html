@@ -11,36 +11,35 @@
   <script type="module" src="{{asset "datastar.js"}}"></script>
 </head>
 <body>
-  <header class="masthead">
-    <a class="brand" href="/"><span class="sigil" aria-hidden="true">⚜</span> Civilization Simulator</a>
-    {{if .World}}{{template "world-switcher" .}}{{end}}
-  </header>
   <main>
     {{if .Crumbs}}
     <nav class="crumbs" aria-label="Breadcrumb">
       {{range $i, $c := .Crumbs}}{{if $i}}<span class="sep" aria-hidden="true">›</span>{{end}}{{if $c.URL}}<a href="{{$c.URL}}">{{$c.Label}}</a>{{else}}<span aria-current="page">{{$c.Label}}</span>{{end}}{{end}}
     </nav>
     {{end}}
-    {{if and .World .Section}}
-    <nav class="world-nav" aria-label="Realm">
-      <a href="{{worldURL .World.WorldID}}"{{if eq .Section "players"}} aria-current="page"{{end}}>Adventurers</a>
-      <a href="{{accoladesURL .World.WorldID}}"{{if eq .Section "accolades"}} aria-current="page"{{end}}>Accolades</a>
-      <a href="{{mapURL .World.WorldID}}"{{if eq .Section "map"}} aria-current="page"{{end}}>Map</a>
-      <a href="{{chronicleURL .World.WorldID}}"{{if eq .Section "chronicle"}} aria-current="page"{{end}}>Chronicle</a>
-      {{if or .Realm (eq .Section "sessions")}}
-      <a href="{{sessionsURL .World.WorldID}}"{{if eq .Section "sessions"}} aria-current="page"{{end}}>Sessions</a>
-      {{with .Realm}}<a class="realm-pill {{.Phase}}" href="{{sessionsURL $.World.WorldID}}" title="{{.Headline}}{{with .Detail}}, {{.}}{{end}}"><span class="dot" aria-hidden="true"></span>{{.Headline}}{{with .Detail}}<span class="realm-pill-detail"> · {{.}}</span>{{end}}</a>{{end}}
-      {{end}}
-    </nav>
-    {{end}}
+    {{if and .World .Section}}{{template "world-nav" .}}{{end}}
     {{template "content" .}}
   </main>
   <footer class="colophon">
     <span class="fleuron" aria-hidden="true">❦</span>
-    <p class="about">Civilization Simulator chronicles Vintage Story multiplayer worlds: a server mod records what every player does, and this site turns it into live stats, factions, accolades and a chronicle of the realm.</p>
+    <p class="about">Civilization Simulator adds a new interface for Vintage Story multiplayer worlds for better community building and roleplay. A server mod records what players do, and this site shows live stats, factions, accolades, and a chronicle of the realm. The server mod also adds configurable session schedules, player death exile durations, and other features.</p>
     <p>Open source passion project maintained by Jakson Kallio. <a href="https://github.com/jaksonkallio/civsim">GitHub</a></p>
     <p>Icons by {{iconAuthors}} from <a href="https://game-icons.net">game-icons.net</a>, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</p>
   </footer>
 </body>
 </html>
+{{end}}
+
+{{/* The realm's tabs. A page's live stream re-renders it with each update (see Site.stream), so the
+     counts in the tabs stay current. Takes a layout. */}}
+{{define "world-nav"}}
+<nav id="world-nav" class="world-nav" aria-label="Realm">
+  <a href="{{worldURL .World.WorldID}}"{{if eq .Section "players"}} aria-current="page"{{end}}>Adventurers{{with .Online}} <span class="tab-note" title="{{.}} online now">{{.}}</span>{{end}}</a>
+  <a href="{{accoladesURL .World.WorldID}}"{{if eq .Section "accolades"}} aria-current="page"{{end}}>Accolades</a>
+  <a href="{{mapURL .World.WorldID}}"{{if eq .Section "map"}} aria-current="page"{{end}}>Map</a>
+  <a href="{{chronicleURL .World.WorldID}}"{{if eq .Section "chronicle"}} aria-current="page"{{end}}>Chronicle</a>
+  {{if or .Realm (eq .Section "sessions")}}
+  <a href="{{sessionsURL .World.WorldID}}"{{if eq .Section "sessions"}} aria-current="page"{{end}}>Sessions{{with .Realm}}{{with .Remaining}} <span class="tab-note" title="Open {{$.Realm.Detail}}">{{.}}</span>{{end}}{{end}}</a>
+  {{end}}
+</nav>
 {{end}}

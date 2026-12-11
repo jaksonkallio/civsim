@@ -64,7 +64,7 @@ type prosePart struct {
 
 func (s *Site) chroniclePage(c *echo.Context) error {
 	ctx := c.Request().Context()
-	world, worlds, err := s.loadWorld(ctx, c.Param("worldID"))
+	world, err := s.loadWorld(ctx, c.Param("worldID"))
 	if err != nil {
 		return s.worldError(c, err)
 	}
@@ -78,7 +78,7 @@ func (s *Site) chroniclePage(c *echo.Context) error {
 	}
 	d := chronicleData{
 		layout: layout{
-			Title: "Chronicle of " + world.DisplayName(), World: &world, Worlds: worlds, Realm: s.realmStatus(ctx, world.WorldID), Section: "chronicle",
+			Title: "Chronicle of " + world.DisplayName(), World: &world, Realm: s.realmStatus(ctx, world.WorldID), Online: s.onlineCount(ctx, world.WorldID), Section: "chronicle",
 			Crumbs: []crumb{{"Realms", "/"}, {world.DisplayName(), worldURL(world.WorldID)}, {"Chronicle", ""}},
 		},
 		Live: l,
@@ -95,7 +95,7 @@ func (s *Site) chronicleStream(c *echo.Context) error {
 	if err != nil {
 		return s.worldError(c, err)
 	}
-	return s.stream(c, world.WorldID, func(ch live.Change) bool { return ch.Chronicle }, func(ctx context.Context) (string, error) {
+	return s.stream(c, world, "chronicle", func(ch live.Change) bool { return ch.Chronicle }, func(ctx context.Context) (string, error) {
 		l, err := s.loadChronicle(ctx, world, nil)
 		if err != nil {
 			return "", err
