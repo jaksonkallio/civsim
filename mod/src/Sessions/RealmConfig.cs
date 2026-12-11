@@ -18,6 +18,12 @@ public class RealmConfig
     /// <summary>No session runs past this (a session that would is cut short), in the same forms as Start. Empty: no bound.</summary>
     public string End = "";
 
+    /// <summary>
+    /// How long a player who dies is exiled, counted in session time: only time the realm is open
+    /// counts, so a session ending doesn't shorten it. E.g. "1h". Empty: no exile.
+    /// </summary>
+    public string ExileDuration = "";
+
     /// <summary>Recurring sessions. Empty: the realm is open throughout its bounds.</summary>
     public List<SessionScheduleConfig> Schedules = new();
 
@@ -33,6 +39,7 @@ public class RealmConfig
         TimeZone ??= "UTC";
         Start ??= "";
         End ??= "";
+        ExileDuration ??= "";
         Schedules ??= new();
         Schedules.RemoveAll(s => s == null);
         WarnMinutesBefore ??= new() { 15, 5, 1 };

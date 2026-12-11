@@ -14,7 +14,7 @@
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <OutputPath>bin/$(Configuration)/</OutputPath>
 
-    <!-- Path to a Vintage Story install (the folder containing VintagestoryAPI.dll).
+    <!-- Path to a Vintage Story install (the folder containing VintagestoryAPI.dll and VintagestoryLib.dll).
          Set the VINTAGE_STORY env var, or pass -p:VintageStoryPath=... -->
     <VintageStoryPath Condition="'$(VintageStoryPath)' == ''">$(VINTAGE_STORY)</VintageStoryPath>
   </PropertyGroup>
@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The game's internals, for the one thing its API gets wrong: telling a player why they were disconnected (see SessionGate.Disconnect). -->
+    <Reference Include="VintagestoryLib">
+      <HintPath>$(VintageStoryPath)/VintagestoryLib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="VintagestoryAPI">
       <HintPath>$(VintageStoryPath)/VintagestoryAPI.dll</HintPath>
       <Private>false</Private>
@@ -43,8 +48,8 @@
   </Target>
 
   <Target Name="CheckVintageStoryPath" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="!Exists('$(VintageStoryPath)/VintagestoryAPI.dll')"
-           Text="VintagestoryAPI.dll not found. Set the VINTAGE_STORY environment variable to your Vintage Story install directory (or pass -p:VintageStoryPath=...)." />
+    <Error Condition="!Exists('$(VintageStoryPath)/VintagestoryAPI.dll') Or !Exists('$(VintageStoryPath)/VintagestoryLib.dll')"
+           Text="VintagestoryAPI.dll or VintagestoryLib.dll not found. Set the VINTAGE_STORY environment variable to your Vintage Story install directory (or pass -p:VintageStoryPath=...)." />
   </Target>
 
   <!-- `dotnet build -c Release` produces dist/civsim_<version>.zip, ready to drop into the server's Mods/ folder. -->

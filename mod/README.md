@@ -6,10 +6,10 @@ Civilization Simulator backend (`../web`). Clients don't need to install it.
 ## Building
 
 Requires the .NET 10 SDK and a Vintage Story 1.22.7+ install (the mod compiles against
-`VintagestoryAPI.dll`).
+`VintagestoryAPI.dll` and `VintagestoryLib.dll`).
 
 ```sh
-export VINTAGE_STORY=/path/to/vintagestory   # folder containing VintagestoryAPI.dll
+export VINTAGE_STORY=/path/to/vintagestory   # folder containing VintagestoryAPI.dll and VintagestoryLib.dll
 cd mod
 dotnet build -c Release                     # -> dist/civsim_<version>.zip
 ```
@@ -44,7 +44,7 @@ On first start the mod writes `ModConfig/civsim.json` in the server's data folde
 | `DisabledEvents` | `[]` | Event types to suppress, e.g. `["chat_message"]` |
 | `Realm` | always open | The playthrough's name and when it's open. See [The realm and its sessions](#the-realm-and-its-sessions). |
 
-Admin commands (need the `controlserver` privilege): `/civsim status` and `/civsim flush`.
+Admin commands (need the `controlserver` privilege): `/civsim status` and `/civsim flush`, plus `/civsim exiles` and `/civsim pardon <player>` (see [Exile](#exile)).
 
 ### The realm and its sessions
 
@@ -61,7 +61,8 @@ The `Realm` section names the playthrough and sets when it's open. Players can o
     { "DaysOfWeek": ["SAT"], "At": "15:00", "Duration": "8h" },
     { "DaysOfMonth": [29, 30, 31], "At": "19:00", "Duration": "4h" }
   ],
-  "WarnMinutesBefore": [15, 5, 1]
+  "WarnMinutesBefore": [15, 5, 1],
+  "ExileDuration": "1h"
 }
 ```
 
@@ -73,10 +74,23 @@ The `Realm` section names the playthrough and sets when it's open. Players can o
 | `End` | `""` | No session runs past this; a session that would is cut short. Same forms as `Start`, and exclusive: `2027-01-01` means the realm runs through December 31. |
 | `Schedules` | `[]` | Recurring sessions. Each runs on `DaysOfWeek` (`"MON"` or `"Monday"`) and/or `DaysOfMonth` (1 to 31): a day in either list counts, and with neither, every day does. `At` is when it starts, as a 24-hour time (`"19:00"`), and `Duration` is how long it lasts (`4h`, `90m`, `1h30m`). For several start times a day, add a schedule for each. Overlapping sessions merge into one. |
 | `WarnMinutesBefore` | `[15, 5, 1]` | When to warn players before a session ends. `[]` turns warnings off. |
+| `ExileDuration` | `""` | How long a player who dies is exiled, in session time: `1h`, `90m`. Empty turns exile off. See [Exile](#exile). |
 
 With no schedules the realm is open throughout its bounds, and with no bounds either (the default), it's always open and nothing is enforced. If the section is invalid (an unknown time zone, a day that doesn't exist), the server log says what's wrong and **the realm stays open**, so a typo can't lock everyone out.
 
-Anyone can type `/realm` in game to see whether the realm is open, its next sessions, and its schedule.
+Anyone can type `/realm` in game to see whether the realm is open, its next sessions, its schedule, and the exile for dying.
+
+### Exile
+
+With an `ExileDuration`, death costs a player time in the realm. A few seconds after dying, they're sent away with when they may return, and they're turned away until then.
+
+The exile is counted in **session time**: only time the realm is open counts. A player who dies 30 minutes before a session ends with a one-hour exile misses the rest of that session and the first 30 minutes of the next. So an exile always costs the same amount of play, however the sessions fall. In a realm with no schedule, session time is just real time.
+
+- **Every death counts:** other players, creatures, falls, hunger.
+- **The `joinanytime` privilege spares a player exile,** as it spares them the schedule. Admins have it automatically.
+- **The mod keeps only when each player died,** in the world save (key `civsim:exiles`). When they may return is worked out from that and the schedule, so changing the schedule or `ExileDuration` applies to exiles already running. A new world starts with no exiles.
+
+Admins (`controlserver`) can see who's in exile with `/civsim exiles`, and end an exile early with `/civsim pardon <player>`, for example after a death to a glitch. Pardon works for players who are offline.
 
 The mod enforces the schedule itself, so it holds whether or not the stats backend is reachable. It reports the schedule to the backend at startup and hourly (`realm_schedule`), and the site shows it on the realm's Sessions page.
 
@@ -146,7 +160,7 @@ Notes:
 | `server_stop` | none | none. A `player_leave` with reason `server_stop` is sent first for everyone online. |
 | `player_first_join` | ✓ | none. Sent the first time a player ever joins this world. |
 | `player_join` | ✓ | `role` |
-| `player_leave` | ✓ | `reason` (`disconnect`, `server_stop`, or `session_end` when a session ended), `session_seconds`. A player turned away at the door gets no `player_join` or `player_leave`. |
+| `player_leave` | ✓ | `reason` (`disconnect`, `server_stop`, `session_end` when a session ended, or `exiled` when sent away after dying), `session_seconds`. A player turned away at the door gets no `player_join` or `player_leave`. |
 | `player_respawn` | ✓ | none |
 | `player_death` | victim | `damage_source`, `damage_type`, `pvp` (bool), `killer_entity_code`?, `killer_player` `{uid,name}`?, `source_entity_code`? (a projectile etc.) |
 | `creature_killed` | killer | `entity_code`, `entity_id`, `damage_source`, `damage_type`, `source_entity_code`? |

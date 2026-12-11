@@ -28,12 +28,13 @@ public class CivSimModSystem : ModSystem
         {
             _sink.WorldId = api.WorldManager.SaveGame.SavegameIdentifier;
             styles.Load();
+            gate.LoadSaveData();
         };
 
         gate.Register();
         hooks.Register();
         new FactionCommands(api, Heraldry.Load(), styles).Register();
-        RegisterCommands(api);
+        RegisterCommands(api, gate);
 
         _sink.Start();
         Mod.Logger.Notification("Event reporting started → {0}",
@@ -59,7 +60,7 @@ public class CivSimModSystem : ModSystem
         return config;
     }
 
-    private void RegisterCommands(ICoreServerAPI api)
+    private void RegisterCommands(ICoreServerAPI api, SessionGate gate)
     {
         api.ChatCommands.Create("civsim")
             .WithDescription("Civilization Simulator event reporting")
@@ -75,6 +76,15 @@ public class CivSimModSystem : ModSystem
                     _sink?.RequestFlush();
                     return TextCommandResult.Success("Flush requested.");
                 })
+            .EndSubCommand()
+            .BeginSubCommand("exiles")
+                .WithDescription("List the players in exile, and when they may return")
+                .HandleWith(_ => TextCommandResult.Success(gate.ExilesText()))
+            .EndSubCommand()
+            .BeginSubCommand("pardon")
+                .WithDescription("End a player's exile now")
+                .WithArgs(api.ChatCommands.Parsers.Word("player"))
+                .HandleWith(args => TextCommandResult.Success(gate.Pardon((string)args[0])))
             .EndSubCommand();
     }
 

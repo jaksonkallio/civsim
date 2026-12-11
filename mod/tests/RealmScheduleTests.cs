@@ -295,4 +295,61 @@ public class RealmScheduleTests
         c.Sanitize();
         Assert.Equal(new[] { 30, 1 }, c.WarnMinutesBefore);
     }
+
+    // Exile. December()'s first sessions, in UTC: Tue Dec 1 7-11 PM CST is Dec 2 01:00-05:00, and
+    // Sat Dec 5 3-11 PM CST is Dec 5 21:00 to Dec 6 05:00.
+
+    [Fact]
+    public void ExileCarriesOverIntoTheNextSession()
+    {
+        // Died 30 minutes before the session ended, exiled for an hour: back 30 minutes into the next one.
+        Assert.Equal(Utc(12, 5, 21, 30), December().ExileEndsAt(Utc(12, 2, 4, 30), TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public void ExileWithinOneSession() =>
+        Assert.Equal(Utc(12, 2, 3), December().ExileEndsAt(Utc(12, 2, 2), TimeSpan.FromHours(1)));
+
+    [Fact]
+    public void ExileFromADeathOutsideASessionStartsAtTheNext() =>
+        Assert.Equal(Utc(12, 5, 22), December().ExileEndsAt(Utc(12, 3, 12), TimeSpan.FromHours(1)));
+
+    [Fact]
+    public void ExileSpanningSeveralSessions()
+    {
+        // 4 hours of Tuesday's session, then the other 6 of Saturday's.
+        Assert.Equal(Utc(12, 6, 3), December().ExileEndsAt(Utc(12, 2, 1), TimeSpan.FromHours(10)));
+    }
+
+    [Fact]
+    public void ExileOutlastingTheRealmNeverEnds() =>
+        Assert.Null(December().ExileEndsAt(Utc(1, 1, 1, year: 2027), TimeSpan.FromHours(10)));
+
+    [Fact]
+    public void ExileWithoutAScheduleIsRealTime()
+    {
+        var c = new RealmConfig();
+        c.Sanitize();
+        var s = RealmSchedule.FromConfig(c);
+        Assert.Equal(Utc(12, 10, 13), s.ExileEndsAt(Utc(12, 10, 12), TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public void ExileWithBoundsOnly()
+    {
+        var s = RealmSchedule.FromConfig(Config("2026-12-01", "2027-01-01"));
+        Assert.Equal(Utc(12, 15, 13), s.ExileEndsAt(Utc(12, 15, 12), TimeSpan.FromHours(1)));
+        Assert.Null(s.ExileEndsAt(Utc(1, 1, 5, 30, year: 2027), TimeSpan.FromHours(1))); // 30 minutes before the end
+    }
+
+    [Fact]
+    public void ExileDurationConfig()
+    {
+        var c = Config("2026-12-01", "2027-01-01");
+        Assert.Null(RealmSchedule.FromConfig(c).Exile);
+        c.ExileDuration = "1h30m";
+        Assert.Equal(TimeSpan.FromMinutes(90), RealmSchedule.FromConfig(c).Exile);
+        c.ExileDuration = "a while";
+        Assert.Contains("ExileDuration", Assert.Throws<FormatException>(() => RealmSchedule.FromConfig(c)).Message);
+    }
 }
