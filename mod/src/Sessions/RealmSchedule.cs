@@ -48,7 +48,10 @@ public sealed class RealmSchedule
     public DateTime? End { get; }
     public IReadOnlyList<SessionSchedule> Schedules { get; }
 
-    public RealmSchedule(string name, TimeZoneInfo zone, DateTime? start, DateTime? end, IReadOnlyList<SessionSchedule> schedules)
+    /// <summary>How much session time a player who dies must sit out; null when exile is off.</summary>
+    public TimeSpan? Exile { get; }
+
+    public RealmSchedule(string name, TimeZoneInfo zone, DateTime? start, DateTime? end, IReadOnlyList<SessionSchedule> schedules, TimeSpan? exile = null)
     {
         if (start.HasValue && end.HasValue && end <= start) throw new FormatException("the realm's End must be after its Start");
         Name = name;
@@ -56,6 +59,7 @@ public sealed class RealmSchedule
         Start = start;
         End = end;
         Schedules = schedules;
+        Exile = exile;
     }
 
     public bool IsUnrestricted => Schedules.Count == 0 && Start == null && End == null;
@@ -94,7 +98,8 @@ public sealed class RealmSchedule
             zone,
             ParseBound(c.Start, zone, "Start"),
             ParseBound(c.End, zone, "End"),
-            schedules);
+            schedules,
+            string.IsNullOrWhiteSpace(c.ExileDuration) ? null : ParseExile(c.ExileDuration));
     }
 
     /// <summary>
@@ -146,6 +151,26 @@ public sealed class RealmSchedule
         return merged.Where(w => w.End > from && w.Start < to).ToList();
     }
 
+    /// <summary>
+    /// When a player who died at <paramref name="diedAt"/> may return: once <paramref name="exile"/> of
+    /// session time has passed, counting only time the realm is open. A death outside a session
+    /// starts counting at the next one. Null if the realm ends first.
+    /// </summary>
+    public DateTime? ExileEndsAt(DateTime diedAt, TimeSpan exile)
+    {
+        // Always open: session time is real time.
+        if (IsUnrestricted) return diedAt + exile;
+
+        var left = exile;
+        foreach (var w in Windows(diedAt, diedAt + LookAhead))
+        {
+            var from = w.Start > diedAt ? w.Start : diedAt;
+            if (w.End == DateTime.MaxValue || w.End - from >= left) return from + left;
+            left -= w.End - from;
+        }
+        return null;
+    }
+
     public RealmState StateAt(DateTime now)
     {
         if (IsUnrestricted) return new RealmState(RealmPhase.Open, null, null);
@@ -181,6 +206,18 @@ public sealed class RealmSchedule
     }
 
     private static readonly Regex DurationPattern = new(@"^\s*(?:(\d+)\s*d)?\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*$", RegexOptions.IgnoreCase);
+
+    private static TimeSpan ParseExile(string s)
+    {
+        try
+        {
+            return ParseDuration(s);
+        }
+        catch (FormatException e)
+        {
+            throw new FormatException("ExileDuration: " + e.Message);
+        }
+    }
 
     /// <summary>Parses "4h", "90m", "1h30m", "2d".</summary>
     public static TimeSpan ParseDuration(string? s)

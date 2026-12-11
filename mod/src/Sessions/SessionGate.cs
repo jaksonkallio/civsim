@@ -11,14 +11,21 @@ namespace CivSim.Sessions;
 /// online are warned as a session nears its end, and sent away when it ends. Players with the
 /// <see cref="AnytimePrivilege"/> (admins, by default) come and go as they like.
 ///
+/// If the realm sets an ExileDuration, a player who dies is also sent away, and kept away until
+/// that much session time has passed: only time the realm is open counts, so the end of a session
+/// doesn't cut an exile short.
+///
 /// The schedule lives here, in the mod config, rather than in the stats backend, so the server
 /// keeps to it whether or not the backend is reachable. It is reported to the backend at startup
 /// and hourly as a realm_schedule event, so the site can show it.
 /// </summary>
 public sealed class SessionGate
 {
-    /// <summary>Lets a player join outside sessions. Granted to admins automatically.</summary>
+    /// <summary>Lets a player join outside sessions, and spares them exile. Granted to admins automatically.</summary>
     public const string AnytimePrivilege = "joinanytime";
+
+    /// <summary>How long a player who dies sees the death screen before being sent into exile.</summary>
+    private const int ExileGraceMs = 5000;
 
     /// <summary>How often the gate checks whether a session has ended or is about to.</summary>
     private const int TickMs = 10_000;
@@ -36,6 +43,7 @@ public sealed class SessionGate
 
     /// <summary>Null when the realm config is invalid: then nothing is enforced.</summary>
     private readonly RealmSchedule? _schedule;
+    private readonly ExileStore _exiles;
 
     /// <summary>The end of the session the warnings below were given for.</summary>
     private DateTime? _warnedSessionEnd;
@@ -50,6 +58,7 @@ public sealed class SessionGate
         _config = config.Realm;
         _sink = sink;
         _log = log;
+        _exiles = new ExileStore(api);
         _reportDisabled = config.DisabledEvents.Contains(EventTypes.RealmSchedule, StringComparer.OrdinalIgnoreCase);
         try
         {
@@ -61,15 +70,19 @@ public sealed class SessionGate
         }
     }
 
+    /// <summary>Loads the exiles from the world save. Call once the save is loaded.</summary>
+    public void LoadSaveData() => _exiles.Load();
+
     /// <summary>Whether the schedule is valid and actually limits when players can join.</summary>
     public bool Enforced => _schedule is { IsUnrestricted: false };
 
     public void Register()
     {
-        _api.Permissions.RegisterPrivilege(AnytimePrivilege, "Join the realm outside its scheduled sessions");
+        _api.Permissions.RegisterPrivilege(AnytimePrivilege, "Join the realm outside its scheduled sessions, and never be exiled");
 
         // Registered before EventHooks' handlers, so a refused player is gone before anything is recorded.
         _api.Event.PlayerJoin += p => Guard(() => OnPlayerJoin(p));
+        _api.Event.PlayerDeath += (p, _) => Guard(() => OnPlayerDeath(p));
         _api.Event.ServerRunPhase(EnumServerRunPhase.RunGame, () => Guard(() =>
         {
             Report();
@@ -85,16 +98,87 @@ public sealed class SessionGate
     }
 
     /// <summary>Whether this player may be in the world right now.</summary>
-    public bool Admits(IServerPlayer player) =>
-        !Enforced || _schedule!.StateAt(DateTime.UtcNow).IsOpen || player.HasPrivilege(AnytimePrivilege);
+    public bool Admits(IServerPlayer player) => Refusal(player, DateTime.UtcNow) == null;
 
-    /// <summary>Why the gate sent this player away ("session_end" or "closed"), if it did; forgets it.</summary>
+    /// <summary>Why the gate sent this player away ("session_end", "closed" or "exiled"), if it did; forgets it.</summary>
     public string? TakeSentAwayReason(string playerUid) => _sentAway.Remove(playerUid, out var reason) ? reason : null;
+
+    /// <summary>Why this player may not be in the world now, and what to tell them; null if they may.</summary>
+    private (string Reason, string Message)? Refusal(IServerPlayer player, DateTime now)
+    {
+        if (_schedule == null || player.HasPrivilege(AnytimePrivilege)) return null;
+        // An exile ends during a session, so when it ends says more than when the realm next opens.
+        if (InExile(player.PlayerUID, now, out var until)) return ("exiled", ExileMessage(until));
+        var state = _schedule.StateAt(now);
+        return state.IsOpen ? null : ("closed", ClosedMessage(state));
+    }
+
+    /// <summary>
+    /// Whether the player is in exile now, and until when (null: until the realm ends). An exile
+    /// found to be over is forgotten.
+    /// </summary>
+    private bool InExile(string playerUid, DateTime now, out DateTime? until)
+    {
+        until = null;
+        if (_schedule?.Exile is not { } exile || _exiles.DiedAt(playerUid) is not { } diedAt) return false;
+        until = _schedule.ExileEndsAt(diedAt, exile);
+        if (until is { } end && end <= now)
+        {
+            _exiles.Release(playerUid);
+            return false;
+        }
+        return true;
+    }
 
     private void OnPlayerJoin(IServerPlayer player)
     {
-        if (Admits(player)) return;
-        SendAway(player, "closed", ClosedMessage(_schedule!.StateAt(DateTime.UtcNow)));
+        if (Refusal(player, DateTime.UtcNow) is { } refusal) SendAway(player, refusal.Reason, refusal.Message);
+    }
+
+    private void OnPlayerDeath(IServerPlayer player)
+    {
+        if (_schedule?.Exile is not { } exile || player.HasPrivilege(AnytimePrivilege)) return;
+        var now = DateTime.UtcNow;
+        _exiles.Exile(player.PlayerUID, now);
+        var message = "You have perished. " + ExileMessage(_schedule.ExileEndsAt(now, exile));
+        _log.Notification("{0} died and is exiled for {1} of session time", player.PlayerName, RealmSchedule.FormatDuration(exile));
+        // A moment's grace, so they see their death before they're sent away.
+        _api.Event.RegisterCallback(_ => Guard(() =>
+        {
+            if (_api.World.AllOnlinePlayers.Any(p => p.PlayerUID == player.PlayerUID)) SendAway(player, "exiled", message);
+        }), ExileGraceMs);
+    }
+
+    /// <summary>What an exiled player is told.</summary>
+    private string ExileMessage(DateTime? until) =>
+        $"You are exiled for {RealmSchedule.FormatDuration(_schedule!.Exile!.Value)} of play. " +
+        (until is { } end ? $"You may return {When(end)}." : "You may not return before the realm ends.");
+
+    /// <summary>Ends a player's exile early, by their name. For /civsim pardon.</summary>
+    public string Pardon(string name)
+    {
+        var data = _api.PlayerData.GetPlayerDataByLastKnownName(name);
+        if (data == null) return $"No player named {name} has been here.";
+        return _exiles.Release(data.PlayerUID)
+            ? $"{data.LastKnownPlayername} is pardoned and may return."
+            : $"{data.LastKnownPlayername} isn't in exile.";
+    }
+
+    /// <summary>Who is in exile and until when. For /civsim exiles.</summary>
+    public string ExilesText()
+    {
+        if (_schedule?.Exile is not { } exile) return "Exile is off (no ExileDuration in the realm config).";
+        var now = DateTime.UtcNow;
+        var lines = new List<string>();
+        foreach (var uid in _exiles.All.Keys.ToList())
+        {
+            if (!InExile(uid, now, out var until)) continue;
+            var name = _api.PlayerData.GetPlayerDataByUid(uid)?.LastKnownPlayername ?? uid;
+            lines.Add($"  {name}: " + (until is { } end ? $"returns {When(end)}" : "until the realm ends"));
+        }
+        return lines.Count == 0
+            ? $"No one is in exile. (Exile is {RealmSchedule.FormatDuration(exile)} of play.)"
+            : $"In exile ({RealmSchedule.FormatDuration(exile)} of play each):\n" + string.Join("\n", lines);
     }
 
     private void Tick()
@@ -170,7 +254,8 @@ public sealed class SessionGate
     {
         if (_schedule == null) return "The realm's schedule is misconfigured, so the realm is open. Ask an admin to check the server log.";
         var s = _schedule;
-        if (s.IsUnrestricted) return "The realm has no schedule: it's always open.";
+        var exile = s.Exile is { } e ? $"Those who die are exiled for {RealmSchedule.FormatDuration(e)} of play." : null;
+        if (s.IsUnrestricted) return "The realm has no schedule: it's always open." + (exile == null ? "" : "\n" + exile);
 
         var now = DateTime.UtcNow;
         var state = s.StateAt(now);
@@ -190,6 +275,7 @@ public sealed class SessionGate
         {
             lines.Add($"Schedule: {sch.Describe()}, for {RealmSchedule.FormatDuration(sch.Duration)}");
         }
+        if (exile != null) lines.Add(exile);
         return string.Join("\n", lines);
     }
 
