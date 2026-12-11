@@ -11,10 +11,19 @@ Requires the .NET 10 SDK and a Vintage Story 1.22.7+ install (the mod compiles a
 ```sh
 export VINTAGE_STORY=/path/to/vintagestory   # folder containing VintagestoryAPI.dll
 cd mod
-dotnet build -c Release                     # -> dist/civsim_0.1.0.zip
+dotnet build -c Release                     # -> dist/civsim_<version>.zip
 ```
 
 Copy the zip into the server's `Mods/` folder. The server must run Vintage Story 1.22.7 or newer: `modinfo.json` declares it as the minimum game version, so an older server reports the mod as needing a newer game instead of failing in some less obvious way.
+
+### Versions and releases
+
+The mod's version lives in one place, `"version"` in `modinfo.json`. The game reads it from there, and the build takes it from there for the assembly and the zip's name. It's bumped by hand, since only a person can judge whether a change is a fix or a feature, but CI makes sure it isn't forgotten:
+
+- **On a pull request** that changes anything that goes into the zip (`src/`, `modinfo.json`, `CivSim.csproj`, or `web/internal/factions/heraldry.json`, which the mod embeds), the **Mod version** check fails unless the version has gone up. Changes to docs and tests don't count.
+- **On merge to `main`**, a new version is released automatically: the **Mod release** job publishes a GitHub release `mod-v<version>` with `civsim_<version>.zip` attached. Pushes that don't change the version leave the releases alone.
+
+Download a released zip from the repository's Releases page.
 
 ## Configuration
 

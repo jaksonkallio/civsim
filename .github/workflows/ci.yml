@@ -5,9 +5,11 @@ on:
     branches: [main]
   pull_request:
 
-# A newer push to the same branch or pull request supersedes a run still in progress.
+# A newer push to a pull request supersedes its run still in progress. Each push to main gets a run
+# of its own, never cancelled or queued behind another, since a skipped run could skip releasing a
+# new mod version.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -112,6 +114,70 @@ jobs:
           path: mod/dist/*.zip
           if-no-files-found: error
           retention-days: 14
+
+  # The version in mod/modinfo.json is bumped by hand, as a judgement call; this makes sure it
+  # isn't forgotten. Anything that ends up in the zip counts as a change to the mod, including the
+  # heraldry the mod embeds. Docs and tests don't.
+  mod-version:
+    name: Mod version
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check the version was bumped
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE"...HEAD -- mod/src mod/modinfo.json mod/CivSim.csproj web/internal/factions/heraldry.json)
+          if [ -z "$changed" ]; then
+            echo "The mod is unchanged."
+            exit 0
+          fi
+          old=$(git show "$BASE:mod/modinfo.json" | jq -r .version)
+          new=$(jq -r .version mod/modinfo.json)
+          echo "The mod changed (version $old -> $new):"
+          echo "$changed"
+          if [ "$new" = "$old" ]; then
+            echo "::error file=mod/modinfo.json::The mod changed: bump \"version\" in mod/modinfo.json (now $old)."
+            exit 1
+          fi
+          if [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n1)" != "$new" ]; then
+            echo "::error file=mod/modinfo.json::The version went backwards: $old -> $new."
+            exit 1
+          fi
+
+  # Each new mod version on main becomes a GitHub release, mod-v<version>, with the zip attached:
+  # a permanent download, unlike the run artifacts. A push that doesn't change the version finds its
+  # release already there and does nothing.
+  mod-release:
+    name: Mod release
+    needs: mod
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: civsim-mod
+          path: dist
+
+      - name: Release the version if it's new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version mod/modinfo.json)
+          tag="mod-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is already released."
+            exit 0
+          fi
+          gh release create "$tag" "dist/civsim_$version.zip" --target "$GITHUB_SHA" --title "Mod $version" --generate-notes
 
   nix:
     name: Nix flake
