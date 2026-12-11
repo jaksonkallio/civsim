@@ -1,6 +1,25 @@
 # civsim web
 
-The Civilization Simulator backend: one Go service that ingests the event batches POSTed by the Vintage Story mod (`../mod`), stores them as stats in Postgres, and serves a live stats site.
+Notes for working on the site. Running it, its settings and Chronicle webhooks are in the [main README](../README.md#setting-up-the-site).
+
+One Go service that ingests the event batches POSTed by the Vintage Story mod (`../mod`), stores them as stats in Postgres, and serves a live stats site.
+
+## Layout
+
+| Path | What's there |
+|---|---|
+| `main.go` | Reads the settings from the environment, runs migrations, starts the server and the background workers |
+| `internal/ingest` | `POST /api/v1/events`: the mod's wire types, and storing a batch |
+| `internal/store` | Postgres queries, and the migrations in `internal/store/migrations/` |
+| `internal/site` | The pages, their templates and static files, and the live streams |
+| `internal/live` | The in-process hub that tells open streams which players changed |
+| `internal/accolades` | Title definitions and standings |
+| `internal/chronicle` | The Chronicle projector |
+| `internal/webhook` | Mirroring new Chronicle entries to webhooks |
+| `internal/factions` | The heraldry set (`heraldry.json`, embedded by the mod too) |
+| `internal/humanize`, `internal/paths` | Formatting helpers and URL building |
+| `cmd/devseed` | Fake players for local development (see [Fake data](#fake-data-for-local-development)) |
+| `tools/genicons` | Regenerates `internal/site/icons_gen.go` |
 
 ## Running
 
@@ -10,20 +29,9 @@ export DATABASE_URL='postgres:///localdev?host=/run/postgresql&user=localdev'   
 CGO_ENABLED=0 go run .
 ```
 
-Migrations run automatically at startup ([golang-migrate](https://github.com/golang-migrate/migrate); files in `internal/store/migrations/`).
+Migrations run automatically at startup ([golang-migrate](https://github.com/golang-migrate/migrate)). Extra parameters on `DATABASE_URL` (e.g. `search_path=...`) become session settings, which is how the showcase and the integration tests get their own schema. The other settings are in the [main README](../README.md#site-settings). Without `CIVSIM_API_KEY` there's no auth, and a warning is logged.
 
 Nothing here needs cgo. `CGO_ENABLED=0` is only needed because this shell exports `CGO_ENABLED=1` without a C compiler on the PATH.
-
-| Env var | Default | Meaning |
-|---|---|---|
-| `DATABASE_URL` | required | Postgres URL or DSN. Extra parameters (e.g. `search_path=...`) become session settings. |
-| `LISTEN_ADDR` | `:8080` | |
-| `CIVSIM_API_KEY` | unset | When set, requests must send `Authorization: Bearer <key>`, which is the mod's `ApiKey` setting. Unset means no auth (a warning is logged). |
-| `DEBUG` | unset | Any value turns on debug logging (one line per batch). |
-| `CIVSIM_PUBLIC_URL` | unset | Where the site is reachable, e.g. `https://civsim.example.com`. Webhook messages link to it; unset, they carry no links. |
-| `CIVSIM_WEBHOOKS_FILE` | unset | A JSON file of webhooks to mirror new Chronicle entries to (see [Chronicle webhooks](#chronicle-webhooks)). |
-
-Point the mod at it by setting `"Endpoint": "http://<host>:8080/api/v1/events"` in the server's `ModConfig/civsim.json`.
 
 ### Endpoints
 
@@ -43,22 +51,9 @@ nix develop                     # Go, gopls and Postgres
 nix build .#checks.x86_64-linux.nixos -L   # boots a VM with the NixOS module and a real Postgres
 ```
 
-On NixOS, add the flake as an input and import its module:
+The NixOS module (`nix/module.nix`; its options are in the main README) runs Postgres on the host by default, with a `civsim` database and role reached over the Unix socket with peer authentication. Secret files are read by systemd (the webhooks file as a credential), so they can stay readable by root alone, and the service runs as its own `civsim` user, sandboxed by systemd. The flake only sees files git tracks, so `git add` new files before `nix build`.
 
-```nix
-# inputs.civsim.url = "github:jaksonkallio/civsim";
-{
-  imports = [ inputs.civsim.nixosModules.default ];
-  services.civsim-web = {
-    enable = true;
-    publicUrl = "https://civsim.example.com";
-    environmentFile = "/run/secrets/civsim.env";            # CIVSIM_API_KEY=...
-    webhooksFile = "/run/secrets/civsim-webhooks.json";     # optional
-  };
-}
-```
-
-By default the module also runs Postgres on the host, with a `civsim` database and role that the service reaches over the Unix socket with peer authentication, so there is no database password to manage. For a database elsewhere, set `database.createLocally = false` and put `DATABASE_URL` in `environmentFile`. The service listens on `127.0.0.1:8080` for a reverse proxy in front of it; set `address = "0.0.0.0"` and `openFirewall = true` to expose it directly. Give secret files as path strings, not Nix paths, which would be copied into the world-readable store; both are read by systemd (the webhooks file as a credential), so they can stay readable by root alone. The service runs as its own `civsim` user, sandboxed by systemd.
+The Docker image is built from `Dockerfile` (distroless, running as `nonroot`) and published to `ghcr.io/jaksonkallio/civsim-web` by CI on `main`; pull requests only build it.
 
 When `go.mod` or `go.sum` changes, `vendorHash` in `nix/package.nix` must be updated: set it to `lib.fakeHash`, run `nix build`, and copy in the hash it reports.
 
@@ -97,46 +92,15 @@ Server-rendered HTML kept live by [Datastar](https://data-star.dev) over SSE. Th
 
 ### Chronicle webhooks
 
-New Chronicle entries can be mirrored to webhooks: a Discord channel, or any endpoint that takes JSON. List them in the file named by `CIVSIM_WEBHOOKS_FILE` (it holds the webhook URLs, which are secrets, so keep it out of the repo):
+`internal/webhook` mirrors new Chronicle entries to the webhooks in `CIVSIM_WEBHOOKS_FILE`. The file's format and the JSON payload are documented for users in the [main README](../README.md#chronicle-webhooks); `subject`, `detail` and `value` in the payload are as in `chronicle_entries`. It's a mirror, not a record: delivery is best-effort and nothing about it is stored.
 
-```json
-{"webhooks": [
-  {"name": "discord", "format": "discord", "url": "https://discord.com/api/webhooks/<id>/<token>",
-   "servers": ["main"], "kinds": ["slain", "accolade_claimed", "faction_founded"]},
-  {"name": "bot", "format": "json", "url": "https://example.com/civsim", "secret": "<random string>"}
-]}
-```
-
-| Field | Meaning |
-|---|---|
-| `name` | Identifies the webhook in logs (its URL never is). Default `webhook N`. |
-| `url` | Where to POST. For Discord, the channel's webhook URL (channel settings → Integrations → Webhooks). |
-| `format` | `discord` (embeds, in Discord's format) or `json` (below). |
-| `servers` | Only entries from these servers (the mod's `ServerId`, so a webhook follows a server across world resets). Empty: all. |
-| `kinds` | Only these entry kinds: `world_begun`, `arrived`, `died`, `slain`, `faction_founded`, `faction_joined`, `accolade_claimed`, `milestone`. Empty: all. |
-| `username` | Discord only: who the messages appear from. Default `The Chronicle`. |
-| `secret` | JSON only: signs each payload (below). |
-
-**A mirror, not a record.** The Chronicle on the site is the record. Delivery is best-effort and nothing about it is stored:
-
-- Only entries the projector has **just written** are sent, never the Chronicle's history. A world's first projection and a rebuild after a version bump send nothing.
-- Only entries from the **last 5 minutes** are sent, so stats arriving late (e.g. buffered by the mod while this service was down) don't flood a channel when they land. This is judged against the entry's own time, which for deaths and arrivals comes from the game server's clock, so keep that clock in sync.
+- Only entries the projector has **just written** are sent. A world's first projection and a rebuild after a version bump send nothing.
+- The **5-minute** cut-off is judged against the entry's own time, which for deaths and arrivals comes from the game server's clock.
 - Each message is tried up to **5 times**, with exponential backoff (2s, 4s, 8s…). A rate limit waits as long as the server asks (Discord's `retry_after`). Any other 4xx (a deleted webhook) gives up at once. Retries live in memory, and each webhook's queue holds 100 messages, dropping the oldest when full.
 - Entries are batched up to 10 per message (Discord's embed limit). Discord messages set `allowed_mentions` so a player named `@everyone` can't ping the channel, and escape Markdown in names, except inside link labels, where Discord shows escapes literally: there only square brackets are replaced, so a name can't break or add a link.
+- Webhook URLs are secrets: logs name a webhook by its `name`, never its URL.
 
-**JSON format.** Each POST is one batch:
-
-```json
-{"world": {"id": "<world uuid>", "server_id": "main", "name": "A new world", "url": "https://…/worlds/…/chronicle"},
- "entries": [{"key": "death:<event id>", "kind": "slain", "occurred_at": "2026-12-10T17:06:13Z",
-              "text": "Aldric_Stone struck down Nyx_Thorn.", "icon": "bloody-sword", "emoji": "⚔️",
-              "player": {"uid": "…", "name": "Nyx_Thorn", "url": "https://…"},
-              "other_player": {"uid": "…", "name": "Aldric_Stone", "url": "https://…"}}]}
-```
-
-`key` is unique within the world and stable, so a receiver can use it to drop duplicates. Empty fields are left out: `note` (e.g. the value a title was won with), `faction` (`{"uid", "name", "url"}`, on faction entries), `subject`, `detail` and `value`. `player` is who the entry is about; `other_player` is a killer or a title's previous holder; `subject`, `detail` and `value` are as in `chronicle_entries`. With a `secret`, requests carry `X-Civsim-Timestamp` (Unix seconds) and `X-Civsim-Signature: sha256=<hex>`: the HMAC-SHA256, keyed by the secret, of the timestamp, a `.`, and the raw body. Check it with a constant-time comparison, and reject old timestamps to stop replays.
-
-Times display in the server's local timezone; set `TZ` (e.g. `TZ=America/Chicago`) to override.
+Times display in the process's local time zone, `TZ`. The binary embeds the zone database (`time/tzdata`), so `TZ` works in the distroless image too.
 
 ## Testing
 
@@ -147,7 +111,7 @@ CIVSIM_TEST_DATABASE_URL="$DATABASE_URL" CGO_ENABLED=0 go test ./...   # plus Po
 
 Each integration test creates its own `civsim_test_*` schema and drops it afterwards, so it's safe to point at the dev database.
 
-**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`. It checks `gofmt`, runs `go vet`, builds, and runs all the tests with the race detector against a Postgres 17 service. Without `CIVSIM_TEST_DATABASE_URL` the integration tests skip themselves, except under CI (where `CI` is set), where they fail instead, so a broken database setup can't pass unnoticed. The same workflow builds and tests the mod, keeps each build's zip as a downloadable artifact for 14 days, and releases each new mod version on `main` as a GitHub release (see the mod README's "Versions and releases"). A third job runs `nix flake check`, building the package and running the NixOS VM test with KVM. Go's module and build caches are cached on `go.sum`, and the mod's one game file, `VintagestoryAPI.dll`, is cached per game version. The Nix job caches only what the flake builds itself (the check results and the vendored Go modules), not the toolchains `cache.nixos.org` already serves, so a change outside the flake's inputs passes it in seconds.
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`. It checks `gofmt`, runs `go vet`, builds, and runs all the tests with the race detector against a Postgres 17 service. Without `CIVSIM_TEST_DATABASE_URL` the integration tests skip themselves, except under CI (where `CI` is set), where they fail instead, so a broken database setup can't pass unnoticed. The same workflow builds and tests the mod, keeps each build's zip as a downloadable artifact for 14 days, and releases each new mod version on `main` as a GitHub release (see the mod README's "Versions and releases"). It builds the Docker image too, and publishes it on `main`. Another job runs `nix flake check`, building the package and running the NixOS VM test with KVM. Go's module and build caches are cached on `go.sum`, and the game files the mod compiles against (`VintagestoryAPI.dll` and `VintagestoryLib.dll`) are cached per game version. The Nix job caches only what the flake builds itself (the check results and the vendored Go modules), not the toolchains `cache.nixos.org` already serves, so a change outside the flake's inputs passes it in seconds.
 
 ### Fake data for local development
 
@@ -201,7 +165,7 @@ Every stat is namespaced by **world**: one playthrough, i.e. one fresh save. `wo
 
 | Table | Shape | Contents |
 |---|---|---|
-| `worlds` | namespace | One row per world. `label` is a free-form name for the playthrough ("December 2026"); nothing sets it yet, so update it by hand. `spawn_x`/`spawn_z` come from `server_start` and are what the in-game HUD measures coordinates from. |
+| `worlds` | namespace | One row per world. `label` is the realm's name ("December 2026"), from the mod's `Realm.Name`; the site shows it in place of the save's name. `spawn_x`/`spawn_z` come from `server_start` and are what the in-game HUD measures coordinates from. |
 | `players`, `world_players` | dimensions | Players are global (latest name wins); `world_players` records who played in which world. |
 | `player_action_counts` | **counters** | Per-minute buckets (matching `player_snapshots`; use `date_trunc` for coarser views) of `block_broken`, `block_placed`, `creature_killed` and `chat_message`, per player, per `subject` (block or creature code; `''` for chat). |
 | `player_joins`, `player_leaves`, `player_deaths`, `player_respawns`, `server_lifecycle_events` | **discrete events** | Every occurrence, full fidelity. PvP kills are the `player_deaths` rows with `killer_player_uid` set. |
@@ -209,6 +173,7 @@ Every stat is namespaced by **world**: one playthrough, i.e. one fresh save. `wo
 | `player_groups`, `player_group_members` | **current state** | Vintage Story player groups, shown as factions, and who is in them with their level (`owner` is the leader, `op` an officer, or `member`). Mirrored from the `groups` list in each player's latest snapshot: a newer snapshot replaces the player's memberships, an older one arriving late is ignored (`world_players.groups_observed_at`), and a snapshot without the field leaves them alone. Offline players keep their last known memberships. `player_groups` also holds each faction's heraldry (`primary_color`, `secondary_color`, `crest`, `motto`), set in game with `/faction` and mirrored the same way: the newest snapshot wins, and NULL means unset. Colours and crests are stored as names from `internal/factions/heraldry.json`, which the mod embeds too; the site resolves them and ignores unknown names, so a colour can be retuned there without touching any save. |
 | `player_group_history` | **history** | Every faction each player has ever been seen in (rows are only added), since `player_group_members` only holds current membership. Feeds the Fickle accolade. |
 | `chronicle_entries`, `chronicle_progress` | **projection** | The Chronicle (see above), derived entirely from the tables above and safe to delete: `chronicle_progress` records how far each world's projection has got and with which version of its logic. |
+| `realm_schedules`, `realm_sessions` | **latest report** | The realm's schedule as the mod last reported it (`realm_schedule`), and its sessions. Each report replaces the running and coming sessions and leaves past ones, so `realm_sessions` keeps the realm's history of sessions. |
 | `ingested_events` | bookkeeping | Every accepted event id (see below). |
 
 **Idempotency.** The mod delivers at least once, because it resends a batch whose response it didn't get. Counters are increments, so a replay would double-count. Each batch therefore claims its event ids in `ingested_events` first and writes only the events that weren't already there, all in one transaction. `ingested_events` can be pruned after a few days if it grows large, since the mod never retries for that long.

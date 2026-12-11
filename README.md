@@ -119,7 +119,21 @@ inputs.civsim = {
 }
 ```
 
-It sets up its own PostgreSQL database on the same machine, with no password to manage, and runs as its own sandboxed user. By default it only listens on `127.0.0.1:8080`, for a reverse proxy such as Caddy or nginx to put in front. See [`web/README.md`](web/README.md#nix) for every option.
+It sets up its own PostgreSQL database on the same machine, with no password to manage, and runs as its own sandboxed user. By default it only listens on `127.0.0.1:8080`, for a reverse proxy such as Caddy or nginx to put in front.
+
+| Option | What it does |
+|---|---|
+| `enable` | Run the site. |
+| `environmentFile` | A file of secret settings, such as `CIVSIM_API_KEY=…` or `DATABASE_URL=…`. Give it as a string, not a Nix path, which would be copied into the world-readable Nix store. It can stay readable by root alone. |
+| `timeZone` | The time zone the site shows times in. Default: the system's `time.timeZone`. |
+| `address`, `port` | Where to listen. Default: `127.0.0.1` and `8080`. |
+| `openFirewall` | Open the port in the firewall. Default: `false`. |
+| `publicUrl` | The address people use to reach the site (`CIVSIM_PUBLIC_URL`). |
+| `webhooksFile` | The [Chronicle webhooks](#chronicle-webhooks) file, as a string like `environmentFile`. |
+| `database.createLocally` | Run PostgreSQL on this machine for the site. Default: `true`. Turn it off to use a database elsewhere, and set `DATABASE_URL` in `environmentFile`. |
+| `database.url` | The database's address, when it isn't created locally and the address holds no password. |
+| `debug` | Log a line for every batch of reports. |
+| `package` | The civsim-web package to run. |
 
 ### Site settings
 
@@ -130,10 +144,58 @@ Both ways take the same settings, as environment variables. In `compose.yaml` th
 | `CIVSIM_API_KEY` | The secret the mod must send. Strongly recommended. Without it, anyone who can reach the site can send it stats. |
 | `TZ` | The time zone the site shows times in (`timeZone` on NixOS). |
 | `CIVSIM_PUBLIC_URL` | The address people use to reach the site, e.g. `https://civsim.example.com`. Only needed for links in Discord messages. |
-| `CIVSIM_WEBHOOKS_FILE` | A file listing Discord channels (or other webhooks) to post Chronicle news to. See [Chronicle webhooks](web/README.md#chronicle-webhooks). |
+| `CIVSIM_WEBHOOKS_FILE` | A file listing Discord channels (or other webhooks) to post Chronicle news to. See [Chronicle webhooks](#chronicle-webhooks). |
 | `DATABASE_URL` | Where the database is. Already set up for you by both. |
+| `LISTEN_ADDR` | The address and port to listen on. Default: `:8080`, every address on port 8080. |
+| `DEBUG` | Any value logs a line for every batch of reports. |
 
 The site is a normal website on port 8080. People on the LAN can visit `http://<IP address>:8080`. To share it over the internet, you can forward that port on your router, but you should also use a reverse proxy in front like [nginx](https://nginx.org/), [Traefik](https://doc.traefik.io/traefik/getting-started/), or [Caddy](https://caddyserver.com) in order to use HTTPS.
+
+### Chronicle webhooks
+
+The site can post new Chronicle entries to a Discord channel, or to anything else that takes JSON. List the webhooks in a file:
+
+```json
+{"webhooks": [
+  {"name": "discord", "format": "discord", "url": "https://discord.com/api/webhooks/<id>/<token>",
+   "servers": ["my-server"], "kinds": ["slain", "accolade_claimed", "faction_founded"]},
+  {"name": "bot", "format": "json", "url": "https://example.com/civsim", "secret": "<random string>"}
+]}
+```
+
+Then point the site at it:
+- **Docker Compose:** save it as `webhooks.json` beside `compose.yaml`. Under the `civsim` service, add `volumes: ["./webhooks.json:/etc/civsim/webhooks.json:ro"]`, and add `CIVSIM_WEBHOOKS_FILE: /etc/civsim/webhooks.json` under its `environment:`. The site runs as an unprivileged user inside the container, so the file must be readable by everyone on the machine (`chmod 644 webhooks.json`).
+- **NixOS:** set `webhooksFile` to the file's path, as a string. The site reads it as root, so it can stay readable by root alone.
+
+A webhook URL lets anyone who has it post to your channel, so don't share the file or commit it anywhere.
+
+| Field | What it does |
+|---|---|
+| `name` | Names the webhook in the site's logs (its URL never appears there). Default: `webhook 1`, `webhook 2`… |
+| `url` | Where to post. For Discord, the channel's webhook URL: channel settings → Integrations → Webhooks. |
+| `format` | `discord`, or `json` for anything else (below). |
+| `servers` | Only entries from these servers (the mod's `ServerId`, so a webhook follows a server across world resets). Empty or left out: all. |
+| `kinds` | Only these kinds of entry: `world_begun`, `arrived`, `died`, `slain`, `faction_founded`, `faction_joined`, `accolade_claimed`, `milestone`. Empty or left out: all. |
+| `username` | Discord only: who the messages appear to come from. Default: `The Chronicle`. |
+| `secret` | JSON only: signs each message (below). |
+
+**Only news is posted.** The webhook gets entries as they happen, never the Chronicle's history, and only those from the last 5 minutes, so reports the mod held while the site was down don't flood the channel when they arrive. Posting is best-effort: if the channel can't be reached for long, some entries won't be posted. The Chronicle on the site always has everything.
+
+**The JSON format.** Each post is a batch of up to 10 entries:
+
+```json
+{"world": {"id": "<world uuid>", "server_id": "my-server", "name": "The Long Winter", "url": "https://…/worlds/…/chronicle"},
+ "entries": [{"key": "death:<event id>", "kind": "slain", "occurred_at": "2026-12-10T17:06:13Z",
+              "text": "Aldric_Stone struck down Nyx_Thorn.", "icon": "bloody-sword", "emoji": "⚔️",
+              "player": {"uid": "…", "name": "Nyx_Thorn", "url": "https://…"},
+              "other_player": {"uid": "…", "name": "Aldric_Stone", "url": "https://…"}}]}
+```
+
+- `key` is unique within the world and never changes, so a receiver can use it to drop duplicates.
+- `player` is who the entry is about. `other_player` is a killer or a title's previous holder.
+- These fields appear only when they have a value: `note` (e.g. the value a title was won with), `faction` (`{"uid", "name", "url"}`, on faction entries), `subject`, `detail` and `value`.
+- Links are only included when `CIVSIM_PUBLIC_URL` is set.
+- With a `secret`, requests carry `X-Civsim-Timestamp` (Unix seconds) and `X-Civsim-Signature: sha256=<hex>`. The signature is the HMAC-SHA256, keyed by the secret, of the timestamp, a `.`, and the raw body. Check it with a constant-time comparison, and reject old timestamps to stop replays.
 
 ## Setting up the mod
 
@@ -221,7 +283,7 @@ A faction is a Vintage Story player group, and its leader is the group's owner.
 ## Manifest
 
 - `mod/`: the Vintage Story server mod (C#), which reports what players do. See `mod/README.md` for working on it.
-- `web/`: the Go backend that stores those stats and serves the live site. See `web/README.md`, which also covers building and deploying it with Nix (`flake.nix`).
+- `web/`: the Go backend that stores those stats and serves the live site. See `web/README.md` for working on it.
 - `compose.yaml`: runs the site and its database with Docker Compose, from the image CI builds from `web/Dockerfile` and publishes to `ghcr.io/jaksonkallio/civsim-web`.
 
 ## Use of AI Statement
